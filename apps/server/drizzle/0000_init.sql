@@ -1,21 +1,23 @@
 CREATE TYPE "public"."account_status" AS ENUM('active', 'needs_reauth', 'disabled');--> statement-breakpoint
 CREATE TYPE "public"."location" AS ENUM('inbox', 'archive', 'sent', 'drafts', 'spam', 'trash');--> statement-breakpoint
+CREATE TYPE "public"."provider" AS ENUM('fake');--> statement-breakpoint
+CREATE TYPE "public"."tag_kind" AS ENUM('label', 'folder', 'category');--> statement-breakpoint
 CREATE TABLE "account_tags" (
 	"account_id" uuid NOT NULL,
 	"tag_id" uuid NOT NULL,
-	"provider_ref" text NOT NULL,
-	"provider_kind" text NOT NULL
+	"provider_tag_id" text NOT NULL,
+	"provider_kind" "tag_kind" NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "accounts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
-	"provider" text NOT NULL,
+	"provider" "provider" NOT NULL,
 	"address" text NOT NULL,
 	"display_name" text,
 	"status" "account_status" DEFAULT 'active' NOT NULL,
 	"sealed_credentials" "bytea",
-	"provider_sync_cursor" text,
+	"provider_cursor" jsonb,
 	"last_synced_at" timestamp with time zone,
 	"version" bigint DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -38,8 +40,8 @@ CREATE TABLE "messages" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"account_id" uuid NOT NULL,
-	"provider_ref" text NOT NULL,
-	"provider_thread_ref" text NOT NULL,
+	"provider_message_id" text NOT NULL,
+	"provider_thread_id" text NOT NULL,
 	"internet_message_id" text,
 	"from_address" text NOT NULL,
 	"from_name" text,
@@ -87,17 +89,17 @@ ALTER TABLE "messages" ADD CONSTRAINT "messages_user_id_users_id_fk" FOREIGN KEY
 ALTER TABLE "messages" ADD CONSTRAINT "messages_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tags" ADD CONSTRAINT "tags_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "account_tags_account_tag" ON "account_tags" USING btree ("account_id","tag_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "account_tags_account_ref" ON "account_tags" USING btree ("account_id","provider_ref");--> statement-breakpoint
+CREATE UNIQUE INDEX "account_tags_account_provider_tag" ON "account_tags" USING btree ("account_id","provider_tag_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "accounts_user_provider_address" ON "accounts" USING btree ("user_id","provider","address");--> statement-breakpoint
 CREATE INDEX "accounts_user_version" ON "accounts" USING btree ("user_id","version");--> statement-breakpoint
 CREATE INDEX "index_cards_user_version" ON "index_cards" USING btree ("user_id","version");--> statement-breakpoint
 CREATE INDEX "index_cards_search_tokens" ON "index_cards" USING gin ("search_tokens");--> statement-breakpoint
-CREATE UNIQUE INDEX "messages_account_ref" ON "messages" USING btree ("account_id","provider_ref");--> statement-breakpoint
+CREATE UNIQUE INDEX "messages_account_provider_message" ON "messages" USING btree ("account_id","provider_message_id");--> statement-breakpoint
 CREATE INDEX "messages_user_version" ON "messages" USING btree ("user_id","version");--> statement-breakpoint
 CREATE INDEX "messages_user_sent_at" ON "messages" USING btree ("user_id","sent_at");--> statement-breakpoint
 CREATE INDEX "messages_user_from" ON "messages" USING btree ("user_id","from_address");--> statement-breakpoint
 CREATE INDEX "messages_user_internet_id" ON "messages" USING btree ("user_id","internet_message_id");--> statement-breakpoint
-CREATE INDEX "messages_account_thread" ON "messages" USING btree ("account_id","provider_thread_ref");--> statement-breakpoint
+CREATE INDEX "messages_account_thread" ON "messages" USING btree ("account_id","provider_thread_id");--> statement-breakpoint
 CREATE INDEX "messages_tag_ids" ON "messages" USING gin ("tag_ids");--> statement-breakpoint
 CREATE UNIQUE INDEX "tags_user_name" ON "tags" USING btree ("user_id","name");--> statement-breakpoint
 CREATE INDEX "tags_user_version" ON "tags" USING btree ("user_id","version");

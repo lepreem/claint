@@ -1,5 +1,5 @@
 {
-  "id": "e98a8bb0-97e8-4cf1-9ccd-ca2cf2eaded3",
+  "id": "f118ad60-7192-432a-9534-86c96b226093",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -20,15 +20,16 @@
           "primaryKey": false,
           "notNull": true
         },
-        "provider_ref": {
-          "name": "provider_ref",
+        "provider_tag_id": {
+          "name": "provider_tag_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
         "provider_kind": {
           "name": "provider_kind",
-          "type": "text",
+          "type": "tag_kind",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         }
@@ -55,8 +56,8 @@
           "method": "btree",
           "with": {}
         },
-        "account_tags_account_ref": {
-          "name": "account_tags_account_ref",
+        "account_tags_account_provider_tag": {
+          "name": "account_tags_account_provider_tag",
           "columns": [
             {
               "expression": "account_id",
@@ -65,7 +66,7 @@
               "nulls": "last"
             },
             {
-              "expression": "provider_ref",
+              "expression": "provider_tag_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -130,7 +131,8 @@
         },
         "provider": {
           "name": "provider",
-          "type": "text",
+          "type": "provider",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
@@ -160,9 +162,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "provider_sync_cursor": {
-          "name": "provider_sync_cursor",
-          "type": "text",
+        "provider_cursor": {
+          "name": "provider_cursor",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -423,14 +425,14 @@
           "primaryKey": false,
           "notNull": true
         },
-        "provider_ref": {
-          "name": "provider_ref",
+        "provider_message_id": {
+          "name": "provider_message_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "provider_thread_ref": {
-          "name": "provider_thread_ref",
+        "provider_thread_id": {
+          "name": "provider_thread_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -550,8 +552,8 @@
         }
       },
       "indexes": {
-        "messages_account_ref": {
-          "name": "messages_account_ref",
+        "messages_account_provider_message": {
+          "name": "messages_account_provider_message",
           "columns": [
             {
               "expression": "account_id",
@@ -560,7 +562,7 @@
               "nulls": "last"
             },
             {
-              "expression": "provider_ref",
+              "expression": "provider_message_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -665,7 +667,7 @@
               "nulls": "last"
             },
             {
-              "expression": "provider_thread_ref",
+              "expression": "provider_thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -917,6 +919,22 @@
         "drafts",
         "spam",
         "trash"
+      ]
+    },
+    "public.provider": {
+      "name": "provider",
+      "schema": "public",
+      "values": [
+        "fake"
+      ]
+    },
+    "public.tag_kind": {
+      "name": "tag_kind",
+      "schema": "public",
+      "values": [
+        "label",
+        "folder",
+        "category"
       ]
     }
   },

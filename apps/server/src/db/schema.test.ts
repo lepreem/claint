@@ -26,8 +26,8 @@ afterAll(async () => {
 const newMessage = (ref: string) => ({
   userId,
   accountId,
-  providerRef: ref,
-  providerThreadRef: `thread-${ref}`,
+  providerMessageId: ref,
+  providerThreadId: `thread-${ref}`,
   fromAddress: "someone@example.com",
   sentAt: new Date(),
   location: "inbox" as const,
@@ -67,7 +67,7 @@ test("a user's versions become visible in order, even with concurrent writers", 
   // A takes a version, then holds its transaction open.
   const a = sql.begin(async (tx) => {
     const [row] = await tx`
-      insert into messages (user_id, account_id, provider_ref, provider_thread_ref, from_address, sent_at, location)
+      insert into messages (user_id, account_id, provider_message_id, provider_thread_id, from_address, sent_at, location)
       values (${userId}, ${accountId}, 'conc-a', 't', 'a@example.com', now(), 'inbox')
       returning version`;
     aTookVersion();
@@ -81,7 +81,7 @@ test("a user's versions become visible in order, even with concurrent writers", 
   const b = sql
     .begin(async (tx) => {
       const [row] = await tx`
-        insert into messages (user_id, account_id, provider_ref, provider_thread_ref, from_address, sent_at, location)
+        insert into messages (user_id, account_id, provider_message_id, provider_thread_id, from_address, sent_at, location)
         values (${userId}, ${accountId}, 'conc-b', 't', 'b@example.com', now(), 'inbox')
         returning version`;
       return Number(row!.version);

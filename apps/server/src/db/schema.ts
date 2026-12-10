@@ -1,8 +1,8 @@
 // Database schema. See SPEC.md "Mailbox model" and "Data: what lives where".
 //
 // Conventions:
-// - Columns named `provider*` are owned by the adapter. The rest of the app stores and passes them
-//   back but never reads their meaning.
+// - Columns named `provider*` (other than `accounts.provider`) are owned by the adapter. The rest of
+//   the app stores them and passes them back, but never reads their meaning.
 // - Tables the client syncs have `version` (set by a trigger from the user's counter, see
 //   drizzle/0001_sync_versions.sql) and `deletedAt` (soft delete, so the client learns about
 //   deletions).
@@ -41,6 +41,10 @@ export const users = pgTable("users", {
   createdAt: createdAt(),
 });
 
+// One value per adapter. Adding a provider means adding its value here and its adapter in
+// src/providers/index.ts (which won't compile until you do).
+export const provider = pgEnum("provider", ["fake"]);
+
 export const accountStatus = pgEnum("account_status", ["active", "needs_reauth", "disabled"]);
 
 export const accounts = pgTable(
@@ -48,16 +52,16 @@ export const accounts = pgTable(
   {
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    // Which adapter handles this account: "fake" | "gmail" | "outlook" | ...
-    // The only place the app knows a provider exists.
-    provider: text("provider").notNull(),
+    // Which adapter handles this account. The only place the app knows a provider exists.
+    provider: provider("provider").notNull(),
     address: text("address").notNull(),
     displayName: text("display_name"),
     status: accountStatus("status").notNull().default("active"),
     // OAuth tokens etc, encrypted with the user's key.
     sealedCredentials: bytea("sealed_credentials"),
-    // Where sync left off (Gmail historyId, Graph deltaLink, ...).
-    providerSyncCursor: text("provider_sync_cursor"),
+    // Where sync left off, in whatever shape the adapter needs (Gmail: a historyId,
+    // Outlook: a delta link per folder, ...). Null until the first sync.
+    providerCursor: jsonb("provider_cursor"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     version: version(),
     createdAt: createdAt(),
@@ -91,18 +95,20 @@ export const tags = pgTable(
 
 // How a tag exists in each account's provider (a Gmail label, an Outlook folder or category).
 // Server-only: the client never needs this.
+export const tagKind = pgEnum("tag_kind", ["label", "folder", "category"]);
+
 export const accountTags = pgTable(
   "account_tags",
   {
     accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
     tagId: uuid("tag_id").notNull().references(() => tags.id, { onDelete: "cascade" }),
-    providerRef: text("provider_ref").notNull(),
-    // e.g. "label" | "folder" | "category". Decides how the adapter writes tag changes back.
-    providerKind: text("provider_kind").notNull(),
+    providerTagId: text("provider_tag_id").notNull(),
+    // Decides how the adapter writes tag changes back.
+    providerKind: tagKind("provider_kind").notNull(),
   },
   (t) => [
     uniqueIndex("account_tags_account_tag").on(t.accountId, t.tagId),
-    uniqueIndex("account_tags_account_ref").on(t.accountId, t.providerRef),
+    uniqueIndex("account_tags_account_provider_tag").on(t.accountId, t.providerTagId),
   ],
 );
 
@@ -126,8 +132,8 @@ export const messages = pgTable(
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
-    providerRef: text("provider_ref").notNull(),
-    providerThreadRef: text("provider_thread_ref").notNull(),
+    providerMessageId: text("provider_message_id").notNull(),
+    providerThreadId: text("provider_thread_id").notNull(),
     // The Message-ID header. Same value in two accounts = the same email (cc'd to both).
     internetMessageId: text("internet_message_id"),
 
@@ -153,12 +159,12 @@ export const messages = pgTable(
     deletedAt: deletedAt(),
   },
   (t) => [
-    uniqueIndex("messages_account_ref").on(t.accountId, t.providerRef),
+    uniqueIndex("messages_account_provider_message").on(t.accountId, t.providerMessageId),
     index("messages_user_version").on(t.userId, t.version),
     index("messages_user_sent_at").on(t.userId, t.sentAt),
     index("messages_user_from").on(t.userId, t.fromAddress),
     index("messages_user_internet_id").on(t.userId, t.internetMessageId),
-    index("messages_account_thread").on(t.accountId, t.providerThreadRef),
+    index("messages_account_thread").on(t.accountId, t.providerThreadId),
     index("messages_tag_ids").using("gin", t.tagIds),
   ],
 );
