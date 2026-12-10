@@ -102,6 +102,10 @@ to the `provider` enum and its adapter to the registry (`providers/index.ts`); t
 compile until both exist. Every adapter must pass the shared contract tests
 (`providers/contract.ts`).
 
+Adapters are black boxes, enforced by a lint rule (`apps/server/eslint-rules/provider-imports.js`):
+outside `src/providers/` the app imports only `providers/index.ts`, and outside
+`src/providers/<name>/` code imports only that adapter's `index.ts`.
+
 Each adapter's sync cursor is its own shape (Gmail: a history id, Outlook: a delta link per
 folder), stored as opaque JSON. The app saves it and hands it back; only the adapter reads it.
 

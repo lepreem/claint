@@ -11,6 +11,7 @@
     "db:migrate": "bun --filter @claint/server db:migrate",
     "dev": "bun --filter @claint/server dev",
     "test": "bun --filter '*' test",
-    "typecheck": "bun --filter '*' typecheck"
+    "typecheck": "bun --filter '*' typecheck",
+    "lint": "bun --filter '*' lint"
   }
 }
