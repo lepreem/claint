@@ -95,6 +95,14 @@ writing an adapter, nothing else. Roughly:
 Adapters, in order: **fake** (sample mailbox file, used for development and tests),
 **Gmail**, **Outlook**. IMAP later.
 
+The contract lives in `apps/server/src/providers/types.ts`. Adding a provider means adding its value
+to the `provider` enum and its adapter to the registry (`providers/index.ts`); the registry won't
+compile until both exist. Every adapter must pass the shared contract tests
+(`providers/contract.ts`).
+
+Each adapter's sync cursor is its own shape (Gmail: a history id, Outlook: a delta link per
+folder), stored as opaque JSON. The app saves it and hands it back; only the adapter reads it.
+
 ## Data: what lives where
 
 Gmail/Outlook stay the source of truth for mail. Our server is the source of truth for our state.
@@ -183,8 +191,8 @@ search. Embeddings are stored unencrypted (they must be, to be searchable).
 ## Build order
 
 0. Spec + project setup
-1. Database schema ← you are here
-2. Adapter contract + fake adapter
+1. Database schema
+2. Adapter contract + fake adapter ← you are here
 3. Sync engine (against the fake adapter)
 4. Gmail adapter
 5. Triage with Jev
