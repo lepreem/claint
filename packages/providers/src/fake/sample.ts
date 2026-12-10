@@ -49,7 +49,12 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
     // Lease renewal: offer, my question, then a correction.
     email(
       "m-001",
-      { from: landlord, subject: "Lease renewal for 4B", sentAt: ago(12), providerThreadId: "t-lease" },
+      {
+        from: landlord,
+        subject: "Lease renewal for 4B",
+        sentAt: ago(12),
+        providerThreadId: "t-lease",
+      },
       "Hi, your lease for unit 4B ends January 31. The renewal rent will be $2,150/month for 12 months. " +
         "Please sign and return the renewal by December 20.",
     ),
@@ -68,7 +73,12 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
     ),
     email(
       "m-003",
-      { from: landlord, subject: "Re: Lease renewal for 4B", sentAt: ago(3), providerThreadId: "t-lease" },
+      {
+        from: landlord,
+        subject: "Re: Lease renewal for 4B",
+        sentAt: ago(3),
+        providerThreadId: "t-lease",
+      },
       "We can do $2,100/month. Since this took a few days, you now have until December 22 to sign. " +
         "The updated renewal form is attached.",
     ),
@@ -126,7 +136,11 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
     // People.
     email(
       "m-008",
-      { from: { address: "linda.r@fastmail.example", name: "Mom" }, subject: "Dinner Sunday?", sentAt: ago(1) },
+      {
+        from: { address: "linda.r@fastmail.example", name: "Mom" },
+        subject: "Dinner Sunday?",
+        sentAt: ago(1),
+      },
       "Are you coming for dinner on Sunday? Let me know by Friday so I know how much to cook.",
     ),
     email(

@@ -10,11 +10,13 @@
     "dev": "bun --filter @claint/backend dev",
     "test": "bun --filter '*' test",
     "typecheck": "bun --filter '*' typecheck",
-    "lint": "eslint ."
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write ."
   },
   "devDependencies": {
     "@types/bun": "1.4.2",
     "eslint": "10.12.0",
+    "prettier": "3.9.10",
     "typescript": "^6",
     "typescript-eslint": "8.71.1"
   }

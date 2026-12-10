@@ -21,7 +21,12 @@
 // that window without the stamp ("mark and sweep").
 
 import { missedByFullSync, newFullSync, sweepFrom } from "@claint/core";
-import { type ChangePage, CursorExpiredError, type ProviderMessage, adapterFor } from "@claint/providers";
+import {
+  type ChangePage,
+  CursorExpiredError,
+  type ProviderMessage,
+  adapterFor,
+} from "@claint/providers";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -47,12 +52,19 @@ export const syncAccount = internalAction({
   args: { accountId: v.id("accounts"), pageSize: v.optional(v.number()) },
   handler: async (ctx, { accountId, pageSize = PAGE_SIZE }): Promise<void> => {
     for (let pages = 0; pages < PAGES_PER_RUN; pages++) {
-      const account = await ctx.runQuery(internal.sync.getAccount, { accountId });
+      const account = await ctx.runQuery(internal.sync.getAccount, {
+        accountId,
+      });
       if (account === null || account.status !== "active") return;
       const { syncVersion, fullSyncInProgress: fullSync } = account;
 
-      if (account.providerCursor === undefined && fullSync === undefined) {
-        await ctx.runMutation(internal.sync.startFullSync, { accountId, syncVersion });
+      const isOnboarding = account.providerCursor === undefined && fullSync === undefined;
+
+      if (isOnboarding) {
+        await ctx.runMutation(internal.sync.startFullSync, {
+          accountId,
+          syncVersion,
+        });
         continue;
       }
 
@@ -71,7 +83,10 @@ export const syncAccount = internalAction({
         });
       } catch (error) {
         if (!(error instanceof CursorExpiredError)) throw error;
-        await ctx.runMutation(internal.sync.startFullSync, { accountId, syncVersion });
+        await ctx.runMutation(internal.sync.startFullSync, {
+          accountId,
+          syncVersion,
+        });
         continue;
       }
 
@@ -79,7 +94,9 @@ export const syncAccount = internalAction({
         accountId,
         syncVersion,
         changes: page.changes.map((change): SyncedChange =>
-          change.type === "upsert" ? { type: "upsert", message: toSyncedMessage(change.message) } : change,
+          change.type === "upsert"
+            ? { type: "upsert", message: toSyncedMessage(change.message) }
+            : change,
         ),
         cursor: page.cursor,
       });
@@ -101,13 +118,17 @@ export const syncAccount = internalAction({
         return;
       }
     }
-    await ctx.scheduler.runAfter(0, internal.sync.syncAccount, { accountId, pageSize });
+    await ctx.scheduler.runAfter(0, internal.sync.syncAccount, {
+      accountId,
+      pageSize,
+    });
   },
 });
 
 export const getAccount = internalQuery({
   args: { accountId: v.id("accounts") },
-  handler: (ctx, { accountId }): Promise<Doc<"accounts"> | null> => ctx.db.get("accounts", accountId),
+  handler: (ctx, { accountId }): Promise<Doc<"accounts"> | null> =>
+    ctx.db.get("accounts", accountId),
 });
 
 // Saves one page of changes and the cursor that comes after it, if no other sync has saved
@@ -122,7 +143,9 @@ export const savePage = internalMutation({
   handler: async (ctx, { accountId, syncVersion, changes, cursor }): Promise<boolean> => {
     const account = await ctx.db.get("accounts", accountId);
     if (account === null || account.syncVersion !== syncVersion) return false;
-    const stamp = account.fullSyncInProgress ? { seenInFullSync: account.fullSyncInProgress.startedAt } : {};
+    const stamp = account.fullSyncInProgress
+      ? { seenInFullSync: account.fullSyncInProgress.startedAt }
+      : {};
 
     for (const change of changes) {
       const providerMessageId =
@@ -132,9 +155,18 @@ export const savePage = internalMutation({
       if (change.type === "delete") {
         if (existing) await deleteMessage(ctx, existing._id);
       } else if (existing) {
-        await ctx.db.patch("messages", existing._id, { ...unsetSyncedFields, ...change.message, ...stamp });
+        await ctx.db.patch("messages", existing._id, {
+          ...unsetSyncedFields,
+          ...change.message,
+          ...stamp,
+        });
       } else {
-        await ctx.db.insert("messages", { userId: account.userId, accountId, ...change.message, ...stamp });
+        await ctx.db.insert("messages", {
+          userId: account.userId,
+          accountId,
+          ...change.message,
+          ...stamp,
+        });
       }
     }
 
@@ -163,7 +195,11 @@ export const startFullSync = internalMutation({
 
 // Deletes one batch of messages the full sync didn't see. The last batch marks the full sync done.
 export const sweepBatch = internalMutation({
-  args: { accountId: v.id("accounts"), startedAt: v.number(), cursor: v.union(v.string(), v.null()) },
+  args: {
+    accountId: v.id("accounts"),
+    startedAt: v.number(),
+    cursor: v.union(v.string(), v.null()),
+  },
   handler: async (ctx, { accountId, startedAt, cursor }) => {
     const account = await ctx.db.get("accounts", accountId);
     const fullSync = account?.fullSyncInProgress;
@@ -172,13 +208,18 @@ export const sweepBatch = internalMutation({
 
     const batch = await ctx.db
       .query("messages")
-      .withIndex("by_account_sent", (q) => q.eq("accountId", accountId).gte("sentAt", sweepFrom(fullSync)))
+      .withIndex("by_account_sent", (q) =>
+        q.eq("accountId", accountId).gte("sentAt", sweepFrom(fullSync)),
+      )
       .paginate({ numItems: SWEEP_BATCH, cursor });
     for (const message of batch.page) {
       if (missedByFullSync(message, fullSync)) await deleteMessage(ctx, message._id);
     }
 
-    if (batch.isDone) await ctx.db.patch("accounts", accountId, { fullSyncInProgress: undefined });
+    if (batch.isDone)
+      await ctx.db.patch("accounts", accountId, {
+        fullSyncInProgress: undefined,
+      });
     return { done: batch.isDone, cursor: batch.continueCursor };
   },
 });

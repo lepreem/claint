@@ -99,7 +99,9 @@ export function describeMailProviderContract(name: string, setup: () => Promise<
     });
 
     test("unknown messages throw MessageNotFoundError", async () => {
-      await expect(h.adapter.getBody("does-not-exist")).rejects.toBeInstanceOf(MessageNotFoundError);
+      await expect(h.adapter.getBody("does-not-exist")).rejects.toBeInstanceOf(
+        MessageNotFoundError,
+      );
     });
 
     test("provider search finds messages by subject", async () => {

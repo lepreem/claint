@@ -25,6 +25,9 @@ export function sweepFrom(fullSync: FullSync): number {
   return fullSync.since + DAY;
 }
 
-export function missedByFullSync(message: { seenInFullSync?: number }, fullSync: FullSync): boolean {
+export function missedByFullSync(
+  message: { seenInFullSync?: number },
+  fullSync: FullSync,
+): boolean {
   return message.seenInFullSync !== fullSync.startedAt;
 }

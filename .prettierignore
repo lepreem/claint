@@ -1,0 +1,6 @@
+**/node_modules/
+**/convex/_generated/
+**/.convex/
+bun.lock
+t3-sbx.sh
+.github/modernize/

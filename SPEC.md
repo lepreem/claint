@@ -64,14 +64,14 @@ Location still syncs both ways, so mail a provider filter moved out of the inbox
 
 Location mapping lives in the adapter:
 
-| Ours | Gmail | Outlook |
-|---|---|---|
-| `inbox` | has `INBOX` | in Inbox folder |
-| `archive` | no `INBOX`/`SPAM`/`TRASH`/`SENT`/`DRAFT` | in Archive or any custom folder |
-| `sent` / `drafts` | `SENT` / `DRAFT` | Sent Items / Drafts folder |
-| `spam` / `trash` | `SPAM` / `TRASH` | Junk Email / Deleted Items folder |
-| `starred` | `STARRED` | flagged |
-| (hint only) | user labels | custom folders, categories |
+| Ours              | Gmail                                    | Outlook                           |
+| ----------------- | ---------------------------------------- | --------------------------------- |
+| `inbox`           | has `INBOX`                              | in Inbox folder                   |
+| `archive`         | no `INBOX`/`SPAM`/`TRASH`/`SENT`/`DRAFT` | in Archive or any custom folder   |
+| `sent` / `drafts` | `SENT` / `DRAFT`                         | Sent Items / Drafts folder        |
+| `spam` / `trash`  | `SPAM` / `TRASH`                         | Junk Email / Deleted Items folder |
+| `starred`         | `STARRED`                                | flagged                           |
+| (hint only)       | user labels                              | custom folders, categories        |
 
 If a provider puts one message in several of our locations (e.g. Gmail `INBOX` + `SENT` when you
 email yourself), the adapter picks by precedence: `trash > spam > drafts > inbox > sent > archive`.
@@ -138,6 +138,7 @@ Gmail/Outlook stay the source of truth for mail. Our backend (Convex) is the sou
 our state.
 
 **Backend stores:**
+
 - users, accounts, OAuth tokens (encrypted)
 - per-message reference: our ID, provider IDs, thread, sender, recipients, date, location, tags,
   flags, sync cursors
@@ -151,6 +152,7 @@ our state.
 in memory, and discarded.
 
 **Client** (web first):
+
 - **Live data:** subscribes to Convex queries ("my queue", "messages in this tag"). When anything a
   query depends on changes, Convex re-runs it and pushes the new result. No hand-written sync.
 - **Read-only offline copy:** the client also saves what it receives (queue, message lists) and
@@ -186,6 +188,7 @@ and load the user's data each run. Convex runs every mutation as an isolated tra
 on conflict, so two emails arriving together can't create duplicate matters.
 
 **Memory:**
+
 - **Per subject:** the matter record itself (fact timeline + summary).
 - **Per user:** notes learned from chat and corrections ("LinkedIn never matters", "Dave is my
   landlord, always urgent"). Visible and editable on a "what the AI knows about me" page.
@@ -238,6 +241,7 @@ through Convex's generated API. Keeping the real logic out of Convex means leavi
 would mean rewriting the thin layer, not the logic.
 
 Enforced three ways:
+
 - **Packages** expose only their `index.ts` (`exports` in each `package.json`), so deep imports like
   `@claint/providers/src/fake/sample` don't compile.
 - **Boundary folders** inside a package (each adapter in `packages/providers/src/*`) may only be

@@ -27,7 +27,10 @@ export function memoryMailboxStore(): FakeMailboxStore {
 }
 
 // An account's mailbox. The first time an address is used, it starts as the sample mailbox.
-export async function loadFakeMailbox(store: FakeMailboxStore, address: string): Promise<FakeMailbox> {
+export async function loadFakeMailbox(
+  store: FakeMailboxStore,
+  address: string,
+): Promise<FakeMailbox> {
   const state = await store.load(address);
   if (state) return FakeMailbox.fromState(state);
   const mailbox = sampleMailbox(address);
@@ -35,6 +38,10 @@ export async function loadFakeMailbox(store: FakeMailboxStore, address: string):
   return mailbox;
 }
 
-export async function saveFakeMailbox(store: FakeMailboxStore, address: string, mailbox: FakeMailbox) {
+export async function saveFakeMailbox(
+  store: FakeMailboxStore,
+  address: string,
+  mailbox: FakeMailbox,
+) {
   await store.save(address, mailbox.toState());
 }

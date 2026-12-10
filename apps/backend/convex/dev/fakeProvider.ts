@@ -75,7 +75,9 @@ export const createAccount = internalMutation({
       .query("users")
       .withIndex("by_email", (q) => q.eq("email", address))
       .unique();
-    const userId = user?._id ?? (await ctx.db.insert("users", { email: address, sealedDataKey: new ArrayBuffer(0) }));
+    const userId =
+      user?._id ??
+      (await ctx.db.insert("users", { email: address, sealedDataKey: new ArrayBuffer(0) }));
     const existing = await ctx.db
       .query("accounts")
       .withIndex("by_user_provider_address", (q) =>
@@ -98,7 +100,12 @@ export const createAccount = internalMutation({
 
 // New mail arrives, and the provider tells us (like a Gmail push notification).
 export const receive = internalAction({
-  args: { address: v.string(), subject: v.string(), text: v.optional(v.string()), notify: v.optional(v.boolean()) },
+  args: {
+    address: v.string(),
+    subject: v.string(),
+    text: v.optional(v.string()),
+    notify: v.optional(v.boolean()),
+  },
   handler: async (ctx, { address, subject, text, notify = true }) => {
     const store = fakeMailboxStore(ctx);
     const mailbox = await loadFakeMailbox(store, address);
@@ -159,7 +166,8 @@ export const sync = internalMutation({
     // Dev only, so reading every account is fine.
     const accounts = await ctx.db.query("accounts").collect();
     const account = accounts.find((a) => a.provider === "fake" && a.address === address);
-    if (!account) throw new Error(`no fake account for ${address}; run dev/fakeProvider:createAccount first`);
+    if (!account)
+      throw new Error(`no fake account for ${address}; run dev/fakeProvider:createAccount first`);
     await ctx.scheduler.runAfter(0, internal.sync.syncAccount, { accountId: account._id });
   },
 });

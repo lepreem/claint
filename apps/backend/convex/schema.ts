@@ -12,13 +12,7 @@
 //   transaction, so the check and the insert can't be split by another write.
 // - Times are milliseconds since the epoch (Convex has no date type).
 
-import {
-  type Address,
-  type Hints,
-  LOCATIONS,
-  PROVIDERS,
-  type Unsubscribe,
-} from "@claint/core";
+import { type Address, type Hints, LOCATIONS, PROVIDERS, type Unsubscribe } from "@claint/core";
 import { defineSchema, defineTable } from "convex/server";
 import { type Infer, v } from "convex/values";
 

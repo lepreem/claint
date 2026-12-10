@@ -7,7 +7,12 @@ import moduleBoundaries from "./eslint-rules/module-boundaries.js";
 const forbid = (...names) => ({
   "no-restricted-imports": [
     "error",
-    { patterns: names.map((group) => ({ group: [group, `${group}/*`], message: "Not allowed by the package dependency direction (eslint.config.js)." })) },
+    {
+      patterns: names.map((group) => ({
+        group: [group, `${group}/*`],
+        message: "Not allowed by the package dependency direction (eslint.config.js).",
+      })),
+    },
   ],
 });
 
@@ -21,7 +26,10 @@ export default [
       "local/module-boundaries": ["error", { boundaries: ["packages/providers/src/*"] }],
     },
   },
-  { files: ["packages/core/**"], rules: forbid("@claint/providers", "@claint/backend", "@claint/web", "convex") },
+  {
+    files: ["packages/core/**"],
+    rules: forbid("@claint/providers", "@claint/backend", "@claint/web", "convex"),
+  },
   { files: ["packages/providers/**"], rules: forbid("@claint/backend", "@claint/web", "convex") },
   { files: ["apps/web/**"], rules: forbid("@claint/providers") },
 
@@ -38,7 +46,8 @@ export default [
             {
               regex: "_generated/server$",
               allowTypeImports: true,
-              message: "convex/lib is for helpers; define routes in a file directly in convex/ (eslint.config.js).",
+              message:
+                "convex/lib is for helpers; define routes in a file directly in convex/ (eslint.config.js).",
             },
           ],
         },
@@ -56,7 +65,7 @@ export default [
         {
           selector:
             "CallExpression[callee.object.property.name='db'][callee.property.name=/^(get|patch|replace|delete)$/][arguments.0.type!='Literal']",
-          message: "Name the table first: ctx.db.get(\"accounts\", id).",
+          message: 'Name the table first: ctx.db.get("accounts", id).',
         },
       ],
     },

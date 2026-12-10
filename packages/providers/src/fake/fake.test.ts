@@ -90,7 +90,8 @@ test("changes made during a paged first sync are not lost", async () => {
 
   const page1 = await adapter.listChanges(null, { pageSize: 5 });
   // While the first sync is half done: a message from page 1 changes, and new mail arrives.
-  const firstId = page1.changes[0]!.type === "upsert" ? page1.changes[0]!.message.providerMessageId : "";
+  const firstId =
+    page1.changes[0]!.type === "upsert" ? page1.changes[0]!.message.providerMessageId : "";
   const mailbox = await load();
   mailbox.update(firstId, { location: "trash" });
   mailbox.deliver(incoming("arrived mid-sync"));
@@ -110,7 +111,8 @@ test("first sync only goes back as far as `since`", async () => {
 
   expect(page.changes.length).toBeGreaterThan(0);
   for (const change of page.changes) {
-    if (change.type === "upsert") expect(change.message.sentAt.getTime()).toBeGreaterThanOrEqual(since.getTime());
+    if (change.type === "upsert")
+      expect(change.message.sentAt.getTime()).toBeGreaterThanOrEqual(since.getTime());
   }
 });
 

@@ -12,7 +12,12 @@ import type {
 } from "../types";
 import { CursorExpiredError } from "../types";
 import { FakeMailbox, type FakeMailboxState } from "./mailbox";
-import { type FakeMailboxStore, loadFakeMailbox, memoryMailboxStore, saveFakeMailbox } from "./store";
+import {
+  type FakeMailboxStore,
+  loadFakeMailbox,
+  memoryMailboxStore,
+  saveFakeMailbox,
+} from "./store";
 
 export {
   FakeMailbox,
@@ -37,12 +42,16 @@ export function createFakeAdapter(
   const box = () => loadFakeMailbox(env.fakeMailboxes, ctx.address);
 
   return {
-    async listChanges(cursor: SyncCursor | null, options: ListChangesOptions = {}): Promise<ChangePage> {
+    async listChanges(
+      cursor: SyncCursor | null,
+      options: ListChangesOptions = {},
+    ): Promise<ChangePage> {
       const pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
       const parsed = cursor === null ? null : parseCursor(cursor);
       const mailbox = await box();
 
-      if (parsed === null) return backfill(mailbox, startBackfill(mailbox, options.since), pageSize);
+      if (parsed === null)
+        return backfill(mailbox, startBackfill(mailbox, options.since), pageSize);
       if (isBackfill(parsed)) return backfill(mailbox, parsed, pageSize);
       return followLog(mailbox, parsed.seq, pageSize);
     },
@@ -56,8 +65,8 @@ export function createFakeAdapter(
       return (await box())
         .allMessages()
         .filter(({ message, body }) =>
-          [message.subject, message.from.address, message.from.name ?? "", body.text ?? ""].some((field) =>
-            field.toLowerCase().includes(q),
+          [message.subject, message.from.address, message.from.name ?? "", body.text ?? ""].some(
+            (field) => field.toLowerCase().includes(q),
           ),
         )
         .sort((a, b) => b.message.sentAt.getTime() - a.message.sentAt.getTime())
@@ -91,11 +100,7 @@ function startBackfill(mailbox: FakeMailbox, since: Date | undefined): BackfillC
 
 // Page through all messages, ordered by id. Ordering by something that never changes means a
 // message can't be skipped when others are added or removed between pages.
-function backfill(
-  mailbox: FakeMailbox,
-  cursor: BackfillCursor,
-  pageSize: number,
-): ChangePage {
+function backfill(mailbox: FakeMailbox, cursor: BackfillCursor, pageSize: number): ChangePage {
   const since = cursor.since ? new Date(cursor.since) : null;
   const remaining = mailbox
     .allMessages()
@@ -104,7 +109,10 @@ function backfill(
     .sort((a, b) => (a.message.providerMessageId < b.message.providerMessageId ? -1 : 1));
 
   const page = remaining.slice(0, pageSize);
-  const changes: Change[] = page.map(({ message }) => ({ type: "upsert", message: { ...message } }));
+  const changes: Change[] = page.map(({ message }) => ({
+    type: "upsert",
+    message: { ...message },
+  }));
   const last = page.at(-1);
 
   if (remaining.length > pageSize && last) {

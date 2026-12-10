@@ -1,5 +1,10 @@
 /// <reference types="vite/client" />
-import { type FakeMailbox, type FakeMailboxStore, loadFakeMailbox, saveFakeMailbox } from "@claint/providers";
+import {
+  type FakeMailbox,
+  type FakeMailboxStore,
+  loadFakeMailbox,
+  saveFakeMailbox,
+} from "@claint/providers";
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 import { internal } from "./_generated/api";
@@ -13,8 +18,17 @@ const DAY = 24 * 60 * 60 * 1000;
 async function setup() {
   const t = convexTest(schema, modules);
   const accountId = await t.run(async (ctx) => {
-    const userId = await ctx.db.insert("users", { email: ADDRESS, sealedDataKey: new ArrayBuffer(0) });
-    return ctx.db.insert("accounts", { userId, provider: "fake", address: ADDRESS, status: "active", syncVersion: 0 });
+    const userId = await ctx.db.insert("users", {
+      email: ADDRESS,
+      sealedDataKey: new ArrayBuffer(0),
+    });
+    return ctx.db.insert("accounts", {
+      userId,
+      provider: "fake",
+      address: ADDRESS,
+      status: "active",
+      syncVersion: 0,
+    });
   });
   // Tests change the fake mailbox from outside, the way the real provider's server would: load it,
   // change it, save it.
@@ -47,15 +61,38 @@ async function setup() {
       const message = (await ctx.db.get("messages", messageId))!;
       const tagId = await ctx.db.insert("tags", { userId: message.userId, name: "Housing" });
       await ctx.db.insert("messageTags", { userId: message.userId, messageId, tagId });
-      await ctx.db.insert("indexCards", { userId: message.userId, messageId, sealed: new ArrayBuffer(0), searchTokens: "" });
+      await ctx.db.insert("indexCards", {
+        userId: message.userId,
+        messageId,
+        sealed: new ArrayBuffer(0),
+        searchTokens: "",
+      });
     });
   const annotations = (messageId: Id<"messages">) =>
     t.run(async (ctx) => ({
-      tags: await ctx.db.query("messageTags").withIndex("by_message", (q) => q.eq("messageId", messageId)).collect(),
-      cards: await ctx.db.query("indexCards").withIndex("by_message", (q) => q.eq("messageId", messageId)).collect(),
+      tags: await ctx.db
+        .query("messageTags")
+        .withIndex("by_message", (q) => q.eq("messageId", messageId))
+        .collect(),
+      cards: await ctx.db
+        .query("indexCards")
+        .withIndex("by_message", (q) => q.eq("messageId", messageId))
+        .collect(),
     }));
 
-  return { t, accountId, loadMailbox, saveMailbox, providerCount, sync, account, messages, message, annotate, annotations };
+  return {
+    t,
+    accountId,
+    loadMailbox,
+    saveMailbox,
+    providerCount,
+    sync,
+    account,
+    messages,
+    message,
+    annotate,
+    annotations,
+  };
 }
 
 test("the first sync copies the mailbox into messages, page by page", async () => {
@@ -63,7 +100,10 @@ test("the first sync copies the mailbox into messages, page by page", async () =
   await sync(4);
 
   expect(await messages()).toHaveLength(await providerCount());
-  expect(await message("m-001")).toMatchObject({ fromAddress: "dave.kim@maplecourt.example", location: "inbox" });
+  expect(await message("m-001")).toMatchObject({
+    fromAddress: "dave.kim@maplecourt.example",
+    location: "inbox",
+  });
   expect(await message("m-001")).not.toHaveProperty("subject");
 
   const after = (await account())!;
@@ -74,7 +114,16 @@ test("the first sync copies the mailbox into messages, page by page", async () =
 });
 
 test("later syncs bring in new mail, changes and permanent deletes", async () => {
-  const { sync, loadMailbox, saveMailbox, providerCount, messages, message, annotate, annotations } = await setup();
+  const {
+    sync,
+    loadMailbox,
+    saveMailbox,
+    providerCount,
+    messages,
+    message,
+    annotate,
+    annotations,
+  } = await setup();
   await sync();
   const doomed = (await message("m-003"))!;
   await annotate(doomed._id);
@@ -97,14 +146,29 @@ test("later syncs bring in new mail, changes and permanent deletes", async () =>
 });
 
 test("an expired cursor leads to a full sync that removes what the provider deleted meanwhile", async () => {
-  const { t, sync, loadMailbox, saveMailbox, providerCount, account, messages, message, annotate, annotations } = await setup();
+  const {
+    t,
+    sync,
+    loadMailbox,
+    saveMailbox,
+    providerCount,
+    account,
+    messages,
+    message,
+    annotate,
+    annotations,
+  } = await setup();
   await sync();
   const kept = (await message("m-001"))!;
   await annotate(kept._id);
   // A message from before the full sync's window, which the full sync won't see.
   const { _id, _creationTime, ...fields } = kept;
   const old = await t.run((ctx) =>
-    ctx.db.insert("messages", { ...fields, providerMessageId: "m-old", sentAt: Date.now() - 200 * DAY }),
+    ctx.db.insert("messages", {
+      ...fields,
+      providerMessageId: "m-old",
+      sentAt: Date.now() - 200 * DAY,
+    }),
   );
 
   // While we weren't looking: a message is deleted for good, and the provider forgets its history.
