@@ -28,7 +28,7 @@ async function setup() {
   const providerCount = async () => (await store.load(ADDRESS))!.messages.length;
 
   const sync = (pageSize?: number) => t.action(internal.sync.syncAccount, { accountId, pageSize });
-  const account = () => t.run((ctx) => ctx.db.get(accountId));
+  const account = () => t.run((ctx) => ctx.db.get("accounts", accountId));
   const messages = () => t.run((ctx) => ctx.db.query("messages").collect());
   const message = (providerMessageId: string) =>
     t.run((ctx) =>
@@ -42,7 +42,7 @@ async function setup() {
   // Our own data attached to a message: a tag and an index card.
   const annotate = (messageId: Id<"messages">) =>
     t.run(async (ctx) => {
-      const message = (await ctx.db.get(messageId))!;
+      const message = (await ctx.db.get("messages", messageId))!;
       const tagId = await ctx.db.insert("tags", { userId: message.userId, name: "Housing" });
       await ctx.db.insert("messageTags", { userId: message.userId, messageId, tagId });
       await ctx.db.insert("indexCards", { userId: message.userId, messageId, sealed: new ArrayBuffer(0), searchTokens: "" });
@@ -119,7 +119,7 @@ test("an expired cursor leads to a full sync that removes what the provider dele
   expect((await message("m-001"))!._id).toBe(kept._id);
   expect((await annotations(kept._id)).tags).toHaveLength(1);
   // Out of the window, so not ours to judge.
-  expect(await t.run((ctx) => ctx.db.get(old))).not.toBeNull();
+  expect(await t.run((ctx) => ctx.db.get("messages", old))).not.toBeNull();
   expect((await account())!.fullSync).toBeUndefined();
 });
 

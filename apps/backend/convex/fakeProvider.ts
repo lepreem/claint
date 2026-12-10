@@ -56,7 +56,7 @@ export const save = internalMutation({
       .query("devFakeMailboxes")
       .withIndex("by_address", (q) => q.eq("address", address))
       .unique();
-    if (row) await ctx.db.patch(row._id, { state });
+    if (row) await ctx.db.patch("devFakeMailboxes", row._id, { state });
     else await ctx.db.insert("devFakeMailboxes", { address, state });
   },
 });

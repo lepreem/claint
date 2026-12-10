@@ -25,24 +25,17 @@ export default [
   { files: ["packages/providers/**"], rules: forbid("@claint/backend", "@claint/web", "convex") },
   { files: ["apps/web/**"], rules: forbid("@claint/providers") },
 
-  // The backend's logic (apps/backend/src) treats Convex as a database: it reaches it through
-  // interfaces it defines, which apps/backend/convex implements. It may use the tables' types,
-  // nothing else of Convex.
+  // Every ctx.db.get/patch/replace/delete names its table, so you can see which table a line
+  // touches. (Without one, Convex reads the table from inside the id.)
   {
-    files: ["apps/backend/src/**"],
-    plugins: { "@typescript-eslint": tseslint.plugin },
+    files: ["apps/backend/**"],
     rules: {
-      "@typescript-eslint/no-restricted-imports": [
+      "no-restricted-syntax": [
         "error",
         {
-          patterns: [
-            { regex: "^convex(/|$)", message: "apps/backend/src doesn't use Convex directly (eslint.config.js)." },
-            {
-              regex: "^(\\.\\./)+convex/",
-              allowTypeImports: true,
-              message: "apps/backend/src may only import types from apps/backend/convex (eslint.config.js).",
-            },
-          ],
+          selector:
+            "CallExpression[callee.object.property.name='db'][callee.property.name=/^(get|patch|replace|delete)$/][arguments.0.type!='Literal']",
+          message: "Name the table first: ctx.db.get(\"accounts\", id).",
         },
       ],
     },
