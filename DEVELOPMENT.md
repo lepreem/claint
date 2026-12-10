@@ -22,6 +22,20 @@ work on it.
 `bun run lint`, `bun run typecheck`, `bun run test` at the repo root. All three must pass before a
 commit.
 
+## Code style
+
+- Prettier formats everything (width 100). Run `bun run format` before committing; `bun run lint`
+  fails on unformatted files.
+- Name things with the words in SPEC.md "Core concepts" (user, account, sync state, cursor, page,
+  full sync), each for its one meaning. Row types have those names too: `Account`, `SyncState`
+  (`apps/backend/convex/lib/types.ts`).
+- Give an `if` a named boolean when its condition is an expression, so it reads as a sentence:
+  `const isOnboarding = syncState === null; if (isOnboarding) ...`. A plain variable or a direct
+  null check is fine as it is.
+- Every `ctx.db.get/patch/replace/delete` names its table: `ctx.db.get("accounts", id)` (lint).
+- In `apps/backend/convex/`: files directly in it hold routes, `dev/` holds dev-only routes, `lib/`
+  holds plain helpers and never routes (lint).
+
 ## Trying sync by hand
 
 With `convex dev` running, the commands at the top of `apps/backend/convex/dev/fakeProvider.ts`

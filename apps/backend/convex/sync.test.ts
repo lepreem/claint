@@ -27,7 +27,6 @@ async function setup() {
       provider: "fake",
       address: ADDRESS,
       status: "active",
-      syncVersion: 0,
     });
   });
   // Tests change the fake mailbox from outside, the way the real provider's server would: load it,
@@ -44,7 +43,13 @@ async function setup() {
   const providerCount = async () => (await store.load(ADDRESS))!.messages.length;
 
   const sync = (pageSize?: number) => t.action(internal.sync.syncAccount, { accountId, pageSize });
-  const account = () => t.run((ctx) => ctx.db.get("accounts", accountId));
+  const syncState = () =>
+    t.run((ctx) =>
+      ctx.db
+        .query("syncStates")
+        .withIndex("by_account", (q) => q.eq("accountId", accountId))
+        .unique(),
+    );
   const messages = () => t.run((ctx) => ctx.db.query("messages").collect());
   const message = (providerMessageId: string) =>
     t.run((ctx) =>
@@ -87,7 +92,7 @@ async function setup() {
     saveMailbox,
     providerCount,
     sync,
-    account,
+    syncState,
     messages,
     message,
     annotate,
@@ -96,7 +101,7 @@ async function setup() {
 }
 
 test("the first sync copies the mailbox into messages, page by page", async () => {
-  const { sync, providerCount, account, messages, message } = await setup();
+  const { sync, providerCount, syncState, messages, message } = await setup();
   await sync(4);
 
   expect(await messages()).toHaveLength(await providerCount());
@@ -106,11 +111,11 @@ test("the first sync copies the mailbox into messages, page by page", async () =
   });
   expect(await message("m-001")).not.toHaveProperty("subject");
 
-  const after = (await account())!;
+  const after = (await syncState())!;
   expect(after.providerCursor).toBeDefined();
-  expect(after.fullSyncInProgress).toBeUndefined();
+  expect(after.unfinishedFullSync).toBeUndefined();
   // One version for starting the full sync, one per saved page.
-  expect(after.syncVersion).toBe(1 + Math.ceil((await providerCount()) / 4));
+  expect(after.version).toBe(1 + Math.ceil((await providerCount()) / 4));
 });
 
 test("later syncs bring in new mail, changes and permanent deletes", async () => {
@@ -152,7 +157,7 @@ test("an expired cursor leads to a full sync that removes what the provider dele
     loadMailbox,
     saveMailbox,
     providerCount,
-    account,
+    syncState,
     messages,
     message,
     annotate,
@@ -186,7 +191,7 @@ test("an expired cursor leads to a full sync that removes what the provider dele
   expect((await annotations(kept._id)).tags).toHaveLength(1);
   // Out of the window, so not ours to judge.
   expect(await t.run((ctx) => ctx.db.get("messages", old))).not.toBeNull();
-  expect((await account())!.fullSyncInProgress).toBeUndefined();
+  expect((await syncState())!.unfinishedFullSync).toBeUndefined();
 });
 
 test("a sync that fell behind another one saves nothing", async () => {
@@ -196,11 +201,11 @@ test("a sync that fell behind another one saves nothing", async () => {
 
   const saved = await t.mutation(internal.sync.savePage, {
     accountId,
-    syncVersion: 0,
+    version: 0,
     changes: [{ type: "delete", providerMessageId: "m-001" }],
     cursor: null,
   });
 
-  expect(saved).toBe(false);
+  expect(saved).toBeNull();
   expect(await messages()).toEqual(before);
 });

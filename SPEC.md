@@ -24,8 +24,19 @@ work you actually need to do in front of you as a queue. Everything else stays o
 
 ## Core concepts
 
-- **Account:** one connected mailbox. A user can connect any number of accounts of any provider
-  (e.g. 3 Gmail + 2 Outlook). All accounts share one queue and one memory.
+The code uses these words, each for one thing only:
+
+- **User:** a person using clAInt (`users` table). Never called "account".
+- **Account:** one connected email address at a provider, e.g. alex@gmail.com (`accounts` table):
+  whose it is, which provider, how to connect, whether it's active. A user can connect any number
+  of accounts of any provider (e.g. 3 Gmail + 2 Outlook). All accounts share one queue and one
+  memory.
+- **Provider / adapter:** Gmail, Outlook or the fake / our code that talks to one (see "Provider
+  adapters").
+- **Sync state:** where syncing one account stands (`syncStates` table, one row per account): its
+  cursor, version and any unfinished full sync. Changes with every page; the account doesn't.
+- **Cursor:** the provider's bookmark for "changes since here". **Page:** one batch of changes from
+  one `listChanges` call. **Full sync:** downloading everything again, from no cursor.
 - **Message / Thread:** what the provider gives us, normalized (see "Mailbox model").
 - **Matter:** an AI-built group of related messages that can span threads, senders, accounts and
   weeks ("Lease renewal", "Insurance claim #4471"). A matter has:
@@ -119,7 +130,7 @@ The fake itself never imports Convex.
 action loops: read the cursor → `listChanges` → save the page. Each page's changes and the next cursor are saved in **one mutation**, so they can't
 get out of step: if anything fails, neither is saved and the same page is read again.
 
-- **Two syncs at once** (a push and a timer): `accounts.syncVersion` goes up with every save, and a
+- **Two syncs at once** (a push and a timer): `syncStates.version` goes up with every save, and a
   save only happens if it's still the value that sync read. The other sync stops.
 - **Full sync** (a new account, or `CursorExpiredError`: Gmail forgets history after about a week):
   download the last 90 days again. The download says what exists, not what was deleted meanwhile,

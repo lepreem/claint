@@ -18,7 +18,6 @@ test("a message with tags and an index card can be stored and found again", asyn
       provider: "fake",
       address: "alex@example.com",
       status: "active",
-      syncVersion: 0,
     });
     const messageId = await ctx.db.insert("messages", {
       userId,
@@ -79,7 +78,6 @@ test("the schema rejects values outside the mailbox model", async () => {
         provider: "gmail",
         address: "a@example.com",
         status: "active",
-        syncVersion: 0,
       });
     }),
   ).rejects.toThrow();

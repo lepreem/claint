@@ -84,20 +84,26 @@ export default defineSchema({
     status: v.union(v.literal("active"), v.literal("needs_reauth"), v.literal("disabled")),
     // OAuth tokens etc, encrypted with the user's key.
     sealedCredentials: v.optional(v.bytes()),
-    // Where sync left off, in whatever shape the adapter needs (Gmail: a historyId,
-    // Outlook: a delta link per folder, ...). Missing until the first sync, and while a full sync
-    // hasn't saved its first page yet.
-    providerCursor: v.optional(v.any()),
-    // Goes up by one each time sync saves something. A sync only saves if this is still the
-    // number it read at the start, so two syncs of one account can't overwrite each other.
-    syncVersion: v.number(),
-    // Only there while a full sync (a download from scratch) is running, or was interrupted and
-    // will carry on with the next sync. See convex/sync.ts.
-    fullSyncInProgress: v.optional(v.object({ startedAt: v.number(), since: v.number() })),
-    lastSyncedAt: v.optional(v.number()),
   })
     // Unique per (userId, provider, address).
     .index("by_user_provider_address", ["userId", "provider", "address"]),
+
+  // Where syncing an account stands. Kept apart from `accounts` because it changes with every page
+  // sync saves, while the account itself doesn't change during a sync. See convex/sync.ts.
+  syncStates: defineTable({
+    // Unique: one sync state per account. Missing until the account's first sync starts.
+    accountId: v.id("accounts"),
+    // Where sync left off, in whatever shape the adapter needs (Gmail: a historyId,
+    // Outlook: a delta link per folder, ...). Missing while a full sync hasn't saved its first page.
+    providerCursor: v.optional(v.any()),
+    // Goes up by one each time sync saves something. A sync only saves if this is still the
+    // version it last saw, so two syncs of one account can't overwrite each other.
+    version: v.number(),
+    // A full sync (a download from scratch) that hasn't finished yet. The sync that started it
+    // keeps going until it's done; if that sync is interrupted, the next one carries on.
+    unfinishedFullSync: v.optional(v.object({ startedAt: v.number(), since: v.number() })),
+    lastSyncedAt: v.optional(v.number()),
+  }).index("by_account", ["accountId"]),
 
   // Our own tags, created by the AI or the user. Provider labels, folders and categories are never
   // stored (SPEC.md "Mailbox model"). The UI shows tags as folders.

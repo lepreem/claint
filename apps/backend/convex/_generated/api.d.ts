@@ -10,6 +10,7 @@
 
 import type * as dev_fakeProvider from "../dev/fakeProvider.js";
 import type * as lib_messages from "../lib/messages.js";
+import type * as lib_types from "../lib/types.js";
 import type * as sync from "../sync.js";
 
 import type {
@@ -21,6 +22,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   "dev/fakeProvider": typeof dev_fakeProvider;
   "lib/messages": typeof lib_messages;
+  "lib/types": typeof lib_types;
   sync: typeof sync;
 }>;
 

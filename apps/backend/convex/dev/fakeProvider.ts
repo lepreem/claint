@@ -91,7 +91,6 @@ export const createAccount = internalMutation({
       provider: "fake",
       address,
       status: "active",
-      syncVersion: 0,
     });
     await ctx.scheduler.runAfter(0, internal.sync.syncAccount, { accountId });
     return accountId;
