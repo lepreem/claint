@@ -1,0 +1,194 @@
+# clAInt — spec
+
+An AI email client that is the opposite of overwhelming. The AI layer does the sorting and puts the
+work you actually need to do in front of you as a queue. Everything else stays out of the way.
+
+## Problems we're solving
+
+- **Search misses emails you know exist.** Losing an email hurts trust more than getting too many.
+- **Real email goes to spam.**
+- **Bulk cleanup is tedious.** There's no good way to delete thousands of emails, and Gmail's labels
+  confuse people who think in folders.
+- **Too much email, mostly from brands.** Most of it comes from legitimate companies, not spammers.
+- **Unsubscribing is a chore.**
+- **Losing control.** Forced AI and auto-sorting with no clean way to opt out.
+
+## Product principles
+
+1. **The queue is the home screen.** It shows only things that need you, in the right order.
+2. **Brand mail never enters the queue.** It goes to a separate area with bulk actions.
+3. **Every AI decision is visible, explained and reversible.**
+4. **Every AI feature has its own on/off switch.**
+5. **The AI never deletes anything on its own.**
+6. **Spam rescue:** real mail the provider put in spam gets surfaced.
+
+## Core concepts
+
+- **Account:** one connected mailbox. A user can connect any number of accounts of any provider
+  (e.g. 3 Gmail + 2 Outlook). All accounts share one queue and one memory.
+- **Message / Thread:** what the provider gives us, normalized (see "Mailbox model").
+- **Matter:** an AI-built group of related messages that can span threads, senders, accounts and
+  weeks ("Lease renewal", "Insurance claim #4471"). A matter has:
+  - **state:** `needs_you` → `agent_working` → `waiting_on_others` → `settled`
+    (like a T3 Code thread's status dot)
+  - **fact timeline:** facts extracted from messages, each linked to its source message.
+    A newer fact can replace an older one ("meeting moved to Thu" replaces "Tue").
+    When the AI isn't confident which is right, it shows the conflict instead of picking.
+  - **dependencies** on other matters, which set the logical order
+- **Queue:** the next action of each matter in `needs_you`, ordered by deadline, then dependencies,
+  then importance. It learns from what you open and settle first.
+- **Brand area:** newsletters, receipts and notifications, with bulk actions: unsubscribe,
+  delete everything from a sender, keep only the last N.
+
+## Mailbox model (labels vs folders)
+
+Gmail uses many labels per message; Outlook uses one folder per message plus categories.
+We use our own model, and **each adapter maps to and from it**. The rest of the app never sees
+provider concepts.
+
+Each message has:
+
+- **location**: exactly one of `inbox | archive | sent | drafts | spam | trash`.
+  System state only. "archive" means "kept, not in the inbox".
+- **tags**: any number of user-named groups. Gmail user labels, Outlook custom folders and
+  Outlook categories all become tags. The UI shows tags as folders, since that's what people expect,
+  but a message can be in more than one.
+- **flags**: `read`, `starred` (Gmail star / Outlook flag).
+- **hints**: optional provider signals, normalized (`promotional`, `bulk`, `providerImportant`,
+  `providerSpam`). Triage may use them as input. Nothing depends on them.
+
+Mapping rules live in the adapter:
+
+| Ours | Gmail | Outlook |
+|---|---|---|
+| `inbox` | has `INBOX` | in Inbox folder |
+| `archive` | no `INBOX`/`SPAM`/`TRASH`/`SENT`/`DRAFT` | in Archive or any custom folder |
+| `sent` / `drafts` | `SENT` / `DRAFT` | Sent Items / Drafts folder |
+| `spam` / `trash` | `SPAM` / `TRASH` | Junk Email / Deleted Items folder |
+| tag | user label | custom folder or category |
+| `starred` | `STARRED` | flagged |
+
+If a provider puts one message in several of our locations (e.g. Gmail `INBOX` + `SENT` when you
+email yourself), the adapter picks by precedence: `trash > spam > drafts > inbox > sent > archive`.
+
+Writing back: each tag remembers its provider origin (label / folder / category), and only the
+adapter reads it. Removing a tag that came from an Outlook folder moves the message to Archive.
+
+IDs: the app uses our own IDs. Provider IDs, thread IDs (Gmail `threadId`, Outlook
+`conversationId`) and sync cursors live only inside the adapter's data.
+
+The same email can reach two of a user's accounts (e.g. cc'd to work and personal). We detect
+duplicates by the `Message-ID` header and keep one copy per matter.
+
+## Provider adapters
+
+Each provider is one adapter that implements the `MailProvider` contract. Adding a provider means
+writing an adapter, nothing else. Roughly:
+
+- `listChanges(cursor)` → changes since `cursor`, plus the next cursor
+- `getMessage(id)`, `getBody(id)`
+- `search(query)` → the provider's own search
+- `apply(action)` → move location, set flags, add/remove tags
+- `send(draft)`
+- `onPush(payload)` → "account X may have changes" (Gmail Pub/Sub, Graph webhooks, …)
+
+Adapters, in order: **fake** (sample mailbox file, used for development and tests),
+**Gmail**, **Outlook**. IMAP later.
+
+## Data: what lives where
+
+Gmail/Outlook stay the source of truth for mail. Our server is the source of truth for our state.
+
+**Server stores:**
+- users, accounts, OAuth tokens (encrypted)
+- per-message reference: our ID, provider IDs, thread, sender, recipients, date, location, tags,
+  flags, sync cursors
+- **index cards** (encrypted per user): subject, one-to-two-line summary, extracted identifiers
+  (order/tracking numbers, amounts, names, places, dates), keywords, embedding
+- matters, fact timelines, queue items, states
+- user memory, preferences, AI feature switches
+- action log (for undo)
+
+**Server does not store** email bodies. They're fetched from the provider when needed, processed
+in memory, and discarded.
+
+**Client** (web first) keeps a local SQLite database (WebAssembly, saved in the browser's private
+file storage, running in a web worker):
+- a copy of the user's server state, synced by version number: every row has a version, the server
+  pings over WebSocket when something changes, and the client asks for "everything since N"
+- cached email bodies. Opening an email shows the cached body straight away and refetches in the
+  background, updating the UI if anything changed. The queue predicts what you'll open next, so
+  bodies for the top items are prefetched.
+
+## AI pipeline
+
+Two kinds of model, both through OpenRouter:
+
+- **Jev** (TypeSafe's "System One" decision model, OpenRouter Decisions API). Fast and cheap, returns
+  typed answers with calibrated probabilities, no text. Handles most of the volume:
+  - brand / person / notification? needs a reply? urgency? rescue from spam?
+  - which existing matter does this belong to? (pick from candidates pre-filtered by embedding)
+  - does this message replace an earlier fact?
+  - search ranking: does this result match what the user is looking for?
+- **LLMs**, only when needed: extracting facts, matter summaries and titles, resolving conflicts
+  Jev isn't sure about, drafting replies, the chat agent, explaining a decision on request.
+
+**Low confidence escalates:** a low-confidence Jev answer goes to an LLM, or to the user as a quick
+question in the queue. Calls carrying email content use OpenRouter providers that keep no copy of
+the data.
+
+**Orchestration:** event-driven, not a long-running agent. New mail → Jev triage → (if needed) an
+LLM matter agent with the matter record plus user memory. Workers are stateless and load the user's
+data each run. Jobs that write matters run one at a time per user, so two emails arriving together
+can't create duplicate matters.
+
+**Memory:**
+- **Per subject:** the matter record itself (fact timeline + summary).
+- **Per user:** notes learned from chat and corrections ("LinkedIn never matters", "Dave is my
+  landlord, always urgent"). Visible and editable on a "what the AI knows about me" page.
+- **Corrections:** every re-sort is logged and fed into future decisions.
+
+The **chat agent** is an LLM with tools: search, read matters, write user memory. Its memory writes
+are shown to the user.
+
+## Search
+
+Three sources in parallel; results stream in as they arrive:
+
+1. **Client SQLite:** instant, covers cached mail.
+2. **Server:** exact-word search over index cards and identifiers (catches "#A-4471") plus
+   embedding search for meaning.
+3. **Provider search** through the adapter: the long tail we never stored.
+
+Results are deduplicated by message, then the top ~20 are ranked by Jev ("is this the one?").
+
+## Stack
+
+- TypeScript end to end, Bun as runtime and package manager, monorepo with workspaces
+- `apps/server`: Hono (API + sync + workers)
+- `apps/web`: React (later step)
+- `packages/shared`: types shared by client and server (when needed)
+- Postgres + pgvector, Drizzle ORM
+- Jobs: pg-boss (Postgres-backed). Hidden behind a small interface so it can be swapped later.
+- Live updates: WebSocket, fed by Postgres LISTEN/NOTIFY
+
+## Build order
+
+0. Spec + project setup ← you are here
+1. Database schema
+2. Adapter contract + fake adapter
+3. Sync engine (against the fake adapter)
+4. Gmail adapter
+5. Triage with Jev
+6. Matters and the queue
+7. Web client with local SQLite
+8. Search
+9. Outlook adapter (proves the contract is provider-neutral)
+
+## Known costs and risks
+
+- Gmail's read/modify scopes are "restricted": past 100 users we need a paid security
+  assessment (CASA). Microsoft's publisher verification is lighter.
+- OpenRouter's Decisions API (Jev) is alpha. We wrap it so changes stay in one place.
+- Index cards and embeddings aren't zero information. The privacy claim is "we don't keep your
+  emails, we keep the AI's notes about them, encrypted".
