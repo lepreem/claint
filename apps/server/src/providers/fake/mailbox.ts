@@ -2,20 +2,18 @@
 // messages change over time, every change goes into a change log, and old log entries can be
 // forgotten (like Gmail's history expiring). Tests and dev use it to make things happen.
 
-import type { MessageBody, ProviderMessage, ProviderTag } from "../types";
+import type { MessageBody, ProviderMessage } from "../types";
 import { MessageNotFoundError } from "../types";
 
 type Stored = { message: ProviderMessage; body: MessageBody };
 
 export class FakeMailbox {
   private messages = new Map<string, Stored>();
-  private tags = new Map<string, ProviderTag>();
   // Every change, in order: which message changed at which sequence number.
   private log: { seq: number; providerMessageId: string }[] = [];
   private seq = 0;
 
-  constructor(seed: { messages?: Stored[]; tags?: ProviderTag[] } = {}) {
-    for (const tag of seed.tags ?? []) this.tags.set(tag.providerTagId, tag);
+  constructor(seed: { messages?: Stored[] } = {}) {
     for (const { message, body } of seed.messages ?? []) {
       this.messages.set(message.providerMessageId, { message: { ...message }, body });
     }
@@ -73,14 +71,6 @@ export class FakeMailbox {
 
   allMessages(): Stored[] {
     return [...this.messages.values()];
-  }
-
-  allTags(): ProviderTag[] {
-    return [...this.tags.values()];
-  }
-
-  addTag(tag: ProviderTag) {
-    this.tags.set(tag.providerTagId, tag);
   }
 
   private record(providerMessageId: string) {

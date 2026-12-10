@@ -1,8 +1,10 @@
 // Database schema. See SPEC.md "Mailbox model" and "Data: what lives where".
 //
 // Conventions:
-// - Columns named `provider*` (other than `accounts.provider`) are owned by the adapter. The rest of
-//   the app stores them and passes them back, but never reads their meaning.
+// - A `provider` prefix means adapter-specific: only the adapter for that account (in
+//   src/providers/<name>/) reads its meaning. The rest of the app stores it, passes it back, and at
+//   most compares two values for equality. The one exception is `accounts.provider`, which the app
+//   reads to pick the adapter.
 // - Tables the client syncs have `version` (set by a trigger from the user's counter, see
 //   drizzle/0001_sync_versions.sql) and `deletedAt` (soft delete, so the client learns about
 //   deletions).
@@ -74,14 +76,18 @@ export const accounts = pgTable(
   ],
 );
 
-// One tag per name per user, shared across all their accounts: a "Receipts" label in two Gmail
-// accounts and a "Receipts" folder in Outlook all show up as one "Receipts" folder in the UI.
+// Our own tags. Created by the AI or by the user, and stored only here: provider labels, folders
+// and categories are never synced (SPEC.md "Mailbox model"). The UI shows tags as folders.
+export const tagSource = pgEnum("tag_source", ["ai", "user"]);
+
 export const tags = pgTable(
   "tags",
   {
     id: id(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    // Who created it. Shown with the tag, so an AI-made tag is always recognizable as one.
+    source: tagSource("source").notNull(),
     version: version(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -90,25 +96,6 @@ export const tags = pgTable(
   (t) => [
     uniqueIndex("tags_user_name").on(t.userId, t.name),
     index("tags_user_version").on(t.userId, t.version),
-  ],
-);
-
-// How a tag exists in each account's provider (a Gmail label, an Outlook folder or category).
-// Server-only: the client never needs this.
-export const tagKind = pgEnum("tag_kind", ["label", "folder", "category"]);
-
-export const accountTags = pgTable(
-  "account_tags",
-  {
-    accountId: uuid("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
-    tagId: uuid("tag_id").notNull().references(() => tags.id, { onDelete: "cascade" }),
-    providerTagId: text("provider_tag_id").notNull(),
-    // Decides how the adapter writes tag changes back.
-    providerKind: tagKind("provider_kind").notNull(),
-  },
-  (t) => [
-    uniqueIndex("account_tags_account_tag").on(t.accountId, t.tagId),
-    uniqueIndex("account_tags_account_provider_tag").on(t.accountId, t.providerTagId),
   ],
 );
 

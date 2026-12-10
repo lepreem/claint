@@ -46,7 +46,7 @@ test("inserts and updates get increasing versions", async () => {
 });
 
 test("adding a tag is a change to the message row", async () => {
-  const [tag] = await db.insert(schema.tags).values({ userId, name: "Receipts" }).returning();
+  const [tag] = await db.insert(schema.tags).values({ userId, name: "Receipts", source: "user" }).returning();
   const [msg] = await db.insert(schema.messages).values(newMessage("m2")).returning();
   const [tagged] = await db
     .update(schema.messages)

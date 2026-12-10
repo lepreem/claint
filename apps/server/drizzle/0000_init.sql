@@ -1,14 +1,7 @@
 CREATE TYPE "public"."account_status" AS ENUM('active', 'needs_reauth', 'disabled');--> statement-breakpoint
 CREATE TYPE "public"."location" AS ENUM('inbox', 'archive', 'sent', 'drafts', 'spam', 'trash');--> statement-breakpoint
 CREATE TYPE "public"."provider" AS ENUM('fake');--> statement-breakpoint
-CREATE TYPE "public"."tag_kind" AS ENUM('label', 'folder', 'category');--> statement-breakpoint
-CREATE TABLE "account_tags" (
-	"account_id" uuid NOT NULL,
-	"tag_id" uuid NOT NULL,
-	"provider_tag_id" text NOT NULL,
-	"provider_kind" "tag_kind" NOT NULL
-);
---> statement-breakpoint
+CREATE TYPE "public"."tag_source" AS ENUM('ai', 'user');--> statement-breakpoint
 CREATE TABLE "accounts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
@@ -65,6 +58,7 @@ CREATE TABLE "tags" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"name" text NOT NULL,
+	"source" "tag_source" NOT NULL,
 	"version" bigint DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -80,16 +74,12 @@ CREATE TABLE "users" (
 	CONSTRAINT "users_email_unique" UNIQUE("email")
 );
 --> statement-breakpoint
-ALTER TABLE "account_tags" ADD CONSTRAINT "account_tags_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "account_tags" ADD CONSTRAINT "account_tags_tag_id_tags_id_fk" FOREIGN KEY ("tag_id") REFERENCES "public"."tags"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "accounts" ADD CONSTRAINT "accounts_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "index_cards" ADD CONSTRAINT "index_cards_message_id_messages_id_fk" FOREIGN KEY ("message_id") REFERENCES "public"."messages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "index_cards" ADD CONSTRAINT "index_cards_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "messages_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "messages_account_id_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "tags" ADD CONSTRAINT "tags_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "account_tags_account_tag" ON "account_tags" USING btree ("account_id","tag_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "account_tags_account_provider_tag" ON "account_tags" USING btree ("account_id","provider_tag_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "accounts_user_provider_address" ON "accounts" USING btree ("user_id","provider","address");--> statement-breakpoint
 CREATE INDEX "accounts_user_version" ON "accounts" USING btree ("user_id","version");--> statement-breakpoint
 CREATE INDEX "index_cards_user_version" ON "index_cards" USING btree ("user_id","version");--> statement-breakpoint

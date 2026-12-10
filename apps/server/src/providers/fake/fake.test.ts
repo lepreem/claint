@@ -25,7 +25,7 @@ function incoming(subject: string, sentAt = new Date()): ProviderMessage {
     subject,
     sentAt,
     location: "inbox",
-    providerTagIds: [],
+    providerTagNames: [],
     isRead: false,
     isStarred: false,
     hints: {},

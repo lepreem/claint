@@ -9,15 +9,10 @@
 // - Promos, newsletters, a social network: brand mail, several from one sender (bulk actions).
 // - Order shipped: exact identifiers to search for (order and tracking numbers).
 
-import type { MessageBody, ProviderMessage, ProviderTag } from "../types";
+import type { MessageBody, ProviderMessage } from "../types";
 import { FakeMailbox } from "./mailbox";
 
 const DAY = 24 * 60 * 60 * 1000;
-
-const tags: ProviderTag[] = [
-  { providerTagId: "tag-receipts", name: "Receipts", kind: "label" },
-  { providerTagId: "tag-travel", name: "Travel", kind: "label" },
-];
 
 export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
   const ago = (days: number) => new Date(now.getTime() - days * DAY);
@@ -37,7 +32,7 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
         to: [{ address: me }],
         cc: [],
         location: "inbox",
-        providerTagIds: [],
+        providerTagNames: [],
         isRead: false,
         isStarred: false,
         hints: {},
@@ -107,7 +102,7 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
         subject: "Booking confirmed: UA 1234 to Denver",
         sentAt: ago(30),
         providerThreadId: "t-flight",
-        providerTagIds: ["tag-travel"],
+        providerTagNames: ["Travel"],
         location: "archive",
         isRead: true,
       },
@@ -119,7 +114,7 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
         subject: "Schedule change: UA 1234",
         sentAt: ago(2),
         providerThreadId: "t-flight",
-        providerTagIds: ["tag-travel"],
+        providerTagNames: ["Travel"],
       },
       "Your flight UA 1234 on December 19 now departs at 7:40 AM instead of 6:15 AM. Confirmation code: KX7P2Q.",
     ),
@@ -203,7 +198,7 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
         from: { address: "orders@northwind-shop.example", name: "Northwind Shop" },
         subject: "Your order #112-5590 has shipped",
         sentAt: ago(5),
-        providerTagIds: ["tag-receipts"],
+        providerTagNames: ["Receipts"],
       },
       "Order #112-5590 is on its way. Tracking number: 1Z999AA10123456784. Estimated delivery: Friday.",
     ),
@@ -218,5 +213,5 @@ export function sampleMailbox(me: string, now = new Date()): FakeMailbox {
     ),
   ];
 
-  return new FakeMailbox({ messages, tags });
+  return new FakeMailbox({ messages });
 }

@@ -1,117 +1,9 @@
 {
-  "id": "8532b51c-8b71-4aba-b657-24095d9c002e",
-  "prevId": "f118ad60-7192-432a-9534-86c96b226093",
+  "id": "20dd59bf-b472-4787-9e7a-e40a2864605e",
+  "prevId": "581ad6af-552c-4b45-aac0-b9811e26f145",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.account_tags": {
-      "name": "account_tags",
-      "schema": "",
-      "columns": {
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tag_id": {
-          "name": "tag_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_tag_id": {
-          "name": "provider_tag_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_kind": {
-          "name": "provider_kind",
-          "type": "tag_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "account_tags_account_tag": {
-          "name": "account_tags_account_tag",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tag_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "account_tags_account_provider_tag": {
-          "name": "account_tags_account_provider_tag",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_tag_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "account_tags_account_id_accounts_id_fk": {
-          "name": "account_tags_account_id_accounts_id_fk",
-          "tableFrom": "account_tags",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "tableTo": "accounts",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "account_tags_tag_id_tags_id_fk": {
-          "name": "account_tags_tag_id_tags_id_fk",
-          "tableFrom": "account_tags",
-          "columnsFrom": [
-            "tag_id"
-          ],
-          "tableTo": "tags",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.accounts": {
       "name": "accounts",
       "schema": "",
@@ -751,6 +643,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source": {
+          "name": "source",
+          "type": "tag_source",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
         "version": {
           "name": "version",
           "type": "bigint",
@@ -928,13 +827,12 @@
         "fake"
       ]
     },
-    "public.tag_kind": {
-      "name": "tag_kind",
+    "public.tag_source": {
+      "name": "tag_source",
       "schema": "public",
       "values": [
-        "label",
-        "folder",
-        "category"
+        "ai",
+        "user"
       ]
     }
   },

@@ -3,11 +3,10 @@
 // Everything above this line speaks only these types. Gmail labels, Outlook folders, history ids,
 // delta links, token refreshes: all of it is resolved inside the adapter.
 
-import type { Address, Hints, Unsubscribe, location, provider, tagKind } from "../db/schema";
+import type { Address, Hints, Unsubscribe, location, provider } from "../db/schema";
 
 export type Provider = (typeof provider.enumValues)[number];
 export type Location = (typeof location.enumValues)[number];
-export type TagKind = (typeof tagKind.enumValues)[number];
 
 // Locations a user can move a message to. "sent" and "drafts" are set by the provider.
 export type MovableLocation = Exclude<Location, "sent" | "drafts">;
@@ -15,13 +14,6 @@ export type MovableLocation = Exclude<Location, "sent" | "drafts">;
 // Any JSON value. The adapter decides the shape; the app stores it and hands it back.
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 export type SyncCursor = Json;
-
-// A tag as one account's provider sees it.
-export type ProviderTag = {
-  providerTagId: string;
-  name: string;
-  kind: TagKind;
-};
 
 // One message in our normalized mailbox model (SPEC.md "Mailbox model").
 export type ProviderMessage = {
@@ -36,7 +28,9 @@ export type ProviderMessage = {
   snippet?: string;
   sentAt: Date;
   location: Location;
-  providerTagIds: string[];
+  // Names of the provider's labels / folders / categories on this message. A hint for triage
+  // ("the user filed this under Receipts"), used in memory and never stored.
+  providerTagNames: string[];
   isRead: boolean;
   isStarred: boolean;
   hints: Hints;
@@ -74,20 +68,13 @@ export type ListChangesOptions = {
 export type Action =
   | { type: "move"; location: MovableLocation }
   | { type: "setRead"; value: boolean }
-  | { type: "setStarred"; value: boolean }
-  | { type: "addTag"; providerTagId: string }
-  | { type: "removeTag"; providerTagId: string };
+  | { type: "setStarred"; value: boolean };
 
 export interface MailProvider {
   // Changes since `cursor`. A null cursor means "first sync": everything since `options.since`.
   // Throws CursorExpiredError if the provider no longer remembers that far back; the caller
   // then does a fresh first sync.
   listChanges(cursor: SyncCursor | null, options?: ListChangesOptions): Promise<ChangePage>;
-
-  listTags(): Promise<ProviderTag[]>;
-  // The adapter picks the kind (e.g. a label on Gmail). Returns the existing tag if the name
-  // is taken.
-  createTag(name: string): Promise<ProviderTag>;
 
   getBody(providerMessageId: string): Promise<MessageBody>;
 

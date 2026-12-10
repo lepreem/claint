@@ -61,6 +61,7 @@ export function describeMailProviderContract(name: string, setup: () => Promise<
         expect(m.from.address).toContain("@");
         expect(m.sentAt).toBeInstanceOf(Date);
         expect(["inbox", "archive", "sent", "drafts", "spam", "trash"]).toContain(m.location);
+        expect(m.providerTagNames).toBeArray();
       }
     });
 
@@ -90,21 +91,6 @@ export function describeMailProviderContract(name: string, setup: () => Promise<
 
       const after = latest((await drain(h.adapter, cursor)).changes).get(m.providerMessageId);
       expect(after).toMatchObject({ location: "archive", isRead: true, isStarred: true });
-    });
-
-    test("tags can be created, added and removed", async () => {
-      const m = someInboxMessage();
-      const tag = await h.adapter.createTag("Contract test tag");
-      expect(await h.adapter.createTag("Contract test tag")).toEqual(tag);
-      expect((await h.adapter.listTags()).map((t) => t.providerTagId)).toContain(tag.providerTagId);
-
-      await h.adapter.apply(m.providerMessageId, { type: "addTag", providerTagId: tag.providerTagId });
-      const tagged = latest((await drain(h.adapter, cursor)).changes).get(m.providerMessageId);
-      expect(tagged?.providerTagIds).toContain(tag.providerTagId);
-
-      await h.adapter.apply(m.providerMessageId, { type: "removeTag", providerTagId: tag.providerTagId });
-      const untagged = latest((await drain(h.adapter, cursor)).changes).get(m.providerMessageId);
-      expect(untagged?.providerTagIds).not.toContain(tag.providerTagId);
     });
 
     test("bodies can be fetched", async () => {

@@ -43,21 +43,26 @@ work you actually need to do in front of you as a queue. Everything else stays o
 ## Mailbox model (labels vs folders)
 
 Gmail uses many labels per message; Outlook uses one folder per message plus categories.
-We use our own model, and **each adapter maps to and from it**. The rest of the app never sees
-provider concepts.
+We use our own model, and **each adapter maps provider data into it**. The rest of the app never
+sees provider concepts.
 
 Each message has:
 
 - **location**: exactly one of `inbox | archive | sent | drafts | spam | trash`.
-  System state only. "archive" means "kept, not in the inbox".
-- **tags**: any number of user-named groups. Gmail user labels, Outlook custom folders and
-  Outlook categories all become tags. The UI shows tags as folders, since that's what people expect,
-  but a message can be in more than one.
+  System state, synced both ways. "archive" means "kept, not in the inbox".
+- **tags**: our own tags only, created by the AI or the user (`source: ai | user`), stored only in
+  our database. The UI shows them as folders, but a message can be in more than one. Users can
+  create, rename and delete them.
 - **flags**: `read`, `starred` (Gmail star / Outlook flag).
 - **hints**: optional provider signals, normalized (`promotional`, `bulk`, `providerImportant`,
   `providerSpam`). Triage may use them as input. Nothing depends on them.
 
-Mapping rules live in the adapter:
+**Provider labels, folders and categories are never synced.** The adapter passes their names along
+with each message (`providerTagNames`) as a hint for triage ("the user filed this under Receipts"),
+used in memory and never stored. Trade-off: our tags don't appear in Gmail's or Outlook's own apps.
+Location still syncs both ways, so mail a provider filter moved out of the inbox stays out of ours.
+
+Location mapping lives in the adapter:
 
 | Ours | Gmail | Outlook |
 |---|---|---|
@@ -65,14 +70,11 @@ Mapping rules live in the adapter:
 | `archive` | no `INBOX`/`SPAM`/`TRASH`/`SENT`/`DRAFT` | in Archive or any custom folder |
 | `sent` / `drafts` | `SENT` / `DRAFT` | Sent Items / Drafts folder |
 | `spam` / `trash` | `SPAM` / `TRASH` | Junk Email / Deleted Items folder |
-| tag | user label | custom folder or category |
 | `starred` | `STARRED` | flagged |
+| (hint only) | user labels | custom folders, categories |
 
 If a provider puts one message in several of our locations (e.g. Gmail `INBOX` + `SENT` when you
 email yourself), the adapter picks by precedence: `trash > spam > drafts > inbox > sent > archive`.
-
-Writing back: each tag remembers its provider origin (label / folder / category), and only the
-adapter reads it. Removing a tag that came from an Outlook folder moves the message to Archive.
 
 IDs: the app uses our own IDs. Provider IDs, thread IDs (Gmail `threadId`, Outlook
 `conversationId`) and sync cursors live only inside the adapter's data.
@@ -88,7 +90,7 @@ writing an adapter, nothing else. Roughly:
 - `listChanges(cursor)` → changes since `cursor`, plus the next cursor
 - `getMessage(id)`, `getBody(id)`
 - `search(query)` → the provider's own search
-- `apply(action)` → move location, set flags, add/remove tags
+- `apply(action)` → move location, set flags
 - `send(draft)`
 - `onPush(payload)` → "account X may have changes" (Gmail Pub/Sub, Graph webhooks, …)
 

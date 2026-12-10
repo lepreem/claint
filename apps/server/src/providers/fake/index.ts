@@ -8,7 +8,6 @@ import type {
   ChangePage,
   ListChangesOptions,
   MailProvider,
-  ProviderTag,
   SyncCursor,
 } from "../types";
 import { CursorExpiredError } from "../types";
@@ -54,18 +53,6 @@ export function createFakeAdapter(ctx: AccountContext): MailProvider {
       return followLog(box(), parsed.seq, pageSize);
     },
 
-    async listTags() {
-      return box().allTags();
-    },
-
-    async createTag(name: string): Promise<ProviderTag> {
-      const existing = box().allTags().find((t) => t.name === name);
-      if (existing) return existing;
-      const tag: ProviderTag = { providerTagId: `tag-${crypto.randomUUID()}`, name, kind: "label" };
-      box().addTag(tag);
-      return tag;
-    },
-
     async getBody(providerMessageId) {
       return box().mustGet(providerMessageId).body;
     },
@@ -85,7 +72,7 @@ export function createFakeAdapter(ctx: AccountContext): MailProvider {
     },
 
     async apply(providerMessageId, action: Action) {
-      const { message } = box().mustGet(providerMessageId);
+      box().mustGet(providerMessageId);
       switch (action.type) {
         case "move":
           return box().update(providerMessageId, { location: action.location });
@@ -93,18 +80,6 @@ export function createFakeAdapter(ctx: AccountContext): MailProvider {
           return box().update(providerMessageId, { isRead: action.value });
         case "setStarred":
           return box().update(providerMessageId, { isStarred: action.value });
-        case "addTag":
-          if (!box().allTags().some((t) => t.providerTagId === action.providerTagId)) {
-            throw new Error(`unknown tag: ${action.providerTagId}`);
-          }
-          if (message.providerTagIds.includes(action.providerTagId)) return;
-          return box().update(providerMessageId, {
-            providerTagIds: [...message.providerTagIds, action.providerTagId],
-          });
-        case "removeTag":
-          return box().update(providerMessageId, {
-            providerTagIds: message.providerTagIds.filter((id) => id !== action.providerTagId),
-          });
       }
     },
   };
