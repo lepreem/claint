@@ -141,27 +141,31 @@ export const savePage = internalMutation({
     const account = await ctx.db.get("accounts", accountId);
     if (account === null) return null;
 
+    // During a full sync, every message saved is stamped, so the sweep can tell which ones it saw.
     const fullSync = syncState.unfinishedFullSync;
-    const stamp = fullSync ? { seenInFullSync: fullSync.startedAt } : {};
-    for (const change of changes) {
-      const providerMessageId =
-        change.type === "upsert" ? change.message.providerMessageId : change.providerMessageId;
-      const existing = await findMessage(ctx, accountId, providerMessageId);
+    const fullSyncStamp = fullSync ? { seenInFullSync: fullSync.startedAt } : {};
 
+    for (const change of changes) {
       if (change.type === "delete") {
+        const existing = await findMessage(ctx, accountId, change.providerMessageId);
         if (existing) await deleteMessage(ctx, existing._id);
-      } else if (existing) {
+        continue;
+      }
+
+      const message = change.message;
+      const existing = await findMessage(ctx, accountId, message.providerMessageId);
+      if (existing) {
         await ctx.db.patch("messages", existing._id, {
           ...unsetSyncedFields,
-          ...change.message,
-          ...stamp,
+          ...message,
+          ...fullSyncStamp,
         });
       } else {
         await ctx.db.insert("messages", {
           userId: account.userId,
           accountId,
-          ...change.message,
-          ...stamp,
+          ...message,
+          ...fullSyncStamp,
         });
       }
     }
