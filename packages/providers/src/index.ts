@@ -3,15 +3,23 @@
 // adapter.
 
 import type { Provider } from "@claint/core";
-import { createFakeAdapter } from "./fake";
+import { createFakeAdapter, type FakeMailboxStore } from "./fake";
 import type { AccountContext, MailProvider } from "./types";
 
-const adapters: Record<Provider, (ctx: AccountContext) => MailProvider> = {
+// What the backend gives adapters to work with, besides the account itself. Grows as adapters need
+// things from their host (Gmail will need a way to save refreshed OAuth tokens).
+export type AdapterEnv = {
+  fakeMailboxes: FakeMailboxStore;
+};
+
+const adapters: Record<Provider, (ctx: AccountContext, env: AdapterEnv) => MailProvider> = {
   fake: createFakeAdapter,
 };
 
-export function adapterFor(provider: Provider, ctx: AccountContext): MailProvider {
-  return adapters[provider](ctx);
+export function adapterFor(provider: Provider, ctx: AccountContext, env: AdapterEnv): MailProvider {
+  return adapters[provider](ctx, env);
 }
 
+// For the backend's dev tools, which act as the fake provider's "outside world".
+export { changeFakeMailbox, type FakeMailboxState, type FakeMailboxStore } from "./fake";
 export * from "./types";

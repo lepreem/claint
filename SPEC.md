@@ -108,6 +108,30 @@ Adapters are black boxes: each `packages/providers/src/<name>/` folder is a boun
 Each adapter's sync cursor is its own shape (Gmail: a history id, Outlook: a delta link per
 folder), stored as opaque JSON. The app saves it and hands it back; only the adapter reads it.
 
+Adapters get what they need from the backend through `adapterFor(provider, account, env)`. The fake
+has no servers of its own and Convex keeps nothing in memory between function runs, so `env` gives
+it a `FakeMailboxStore` to keep its mailboxes in (in Convex: the dev-only `devFakeMailboxes` table).
+The fake itself never imports Convex.
+
+## Sync
+
+`apps/backend/convex/sync.ts`. Per account, an action loops: read the cursor → `listChanges` →
+save the page. Each page's changes and the next cursor are saved in **one mutation**, so they can't
+get out of step: if anything fails, neither is saved and the same page is read again.
+
+- **Two syncs at once** (a push and a timer): `accounts.syncVersion` goes up with every save, and a
+  save only happens if it's still the value that sync read. The other sync stops.
+- **Full sync** (a new account, or `CursorExpiredError`: Gmail forgets history after about a week):
+  download the last 90 days again. The download says what exists, not what was deleted meanwhile,
+  so each message it sees is stamped with the full sync's start time, and at the end messages in
+  the window without the stamp are deleted ("mark and sweep"). Messages that still exist keep their
+  row, so our tags, index cards and matters stay attached.
+- Convex has no foreign keys: deleting a message also deletes its tags and index card
+  (`convex/messages.ts`).
+- Subject, snippet and provider tag names aren't stored. Triage will read them in memory.
+- For now syncs are started by dev commands (`convex/fakeProvider.ts`). Push notifications and a
+  timer come with the Gmail adapter.
+
 ## Data: what lives where
 
 Gmail/Outlook stay the source of truth for mail. Our backend (Convex) is the source of truth for
@@ -223,8 +247,8 @@ Ordinary folders (inside `apps/backend/convex`, inside the web app) don't get th
 0. Spec + project setup
 1. Database schema (moved from Postgres to Convex)
 2. Adapter contract + fake adapter
-3. Sync engine (against the fake adapter) ← next
-4. Gmail adapter
+3. Sync engine (against the fake adapter)
+4. Gmail adapter ← next
 5. Triage with Jev
 6. Matters and the queue
 7. Web client with read-only offline copy

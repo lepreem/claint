@@ -18,6 +18,7 @@ test("a message with tags and an index card can be stored and found again", asyn
       provider: "fake",
       address: "alex@example.com",
       status: "active",
+      syncVersion: 0,
     });
     const messageId = await ctx.db.insert("messages", {
       userId,
@@ -70,7 +71,7 @@ test("the schema rejects values outside the mailbox model", async () => {
     t.run(async (ctx) => {
       const userId = await ctx.db.insert("users", { email: "a@example.com", sealedDataKey: new ArrayBuffer(0) });
       // @ts-expect-error "gmail" isn't a provider we have an adapter for yet
-      await ctx.db.insert("accounts", { userId, provider: "gmail", address: "a@example.com", status: "active" });
+      await ctx.db.insert("accounts", { userId, provider: "gmail", address: "a@example.com", status: "active", syncVersion: 0 });
     }),
   ).rejects.toThrow();
 });

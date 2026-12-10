@@ -11,10 +11,54 @@ import type {
   SyncCursor,
 } from "../types";
 import { CursorExpiredError } from "../types";
-import { FakeMailbox } from "./mailbox";
+import { FakeMailbox, type FakeMailboxState } from "./mailbox";
 import { sampleMailbox } from "./sample";
 
-export { FakeMailbox };
+export { FakeMailbox, type FakeMailboxState };
+
+// Where fake mailboxes live between calls. A real provider keeps mail on its own servers; the fake
+// has none, and the backend can't keep anything in memory between function runs, so whoever uses
+// the fake gives it a place to save each mailbox (in Convex: a dev-only table). Keyed by address.
+export interface FakeMailboxStore {
+  load(address: string): Promise<FakeMailboxState | null>;
+  save(address: string, state: FakeMailboxState): Promise<void>;
+}
+
+// A store that keeps mailboxes in memory, for tests. It keeps them as JSON text, so every load is
+// a fresh copy and anything that wouldn't survive being saved for real breaks the tests.
+export function memoryMailboxStore(): FakeMailboxStore {
+  const saved = new Map<string, string>();
+  return {
+    async load(address) {
+      const json = saved.get(address);
+      return json === undefined ? null : JSON.parse(json);
+    },
+    async save(address, state) {
+      saved.set(address, JSON.stringify(state));
+    },
+  };
+}
+
+// An account's mailbox. The first time an address is used, it starts as the sample mailbox.
+export async function loadFakeMailbox(store: FakeMailboxStore, address: string): Promise<FakeMailbox> {
+  const state = await store.load(address);
+  if (state) return FakeMailbox.fromState(state);
+  const mailbox = sampleMailbox(address);
+  await store.save(address, mailbox.toState());
+  return mailbox;
+}
+
+// Load a mailbox, change it, save it. How tests and dev tools make things happen "at the provider".
+export async function changeFakeMailbox<T>(
+  store: FakeMailboxStore,
+  address: string,
+  change: (mailbox: FakeMailbox) => T,
+): Promise<T> {
+  const mailbox = await loadFakeMailbox(store, address);
+  const result = change(mailbox);
+  await store.save(address, mailbox.toState());
+  return result;
+}
 
 // This adapter's cursor. During the first sync it pages through messages by id ("backfill");
 // after that it follows the change log by sequence number.
@@ -23,43 +67,30 @@ type FakeCursor = { seq: number } | BackfillCursor;
 
 const DEFAULT_PAGE_SIZE = 100;
 
-// One mailbox per address, so every fake account keeps its state while the server runs.
-const mailboxes = new Map<string, FakeMailbox>();
-
-export function fakeMailboxFor(address: string): FakeMailbox {
-  let mailbox = mailboxes.get(address);
-  if (!mailbox) {
-    mailbox = sampleMailbox(address);
-    mailboxes.set(address, mailbox);
-  }
-  return mailbox;
-}
-
-// Lets tests start an account with a specific mailbox instead of the sample one.
-export function setFakeMailbox(address: string, mailbox: FakeMailbox) {
-  mailboxes.set(address, mailbox);
-}
-
-export function createFakeAdapter(ctx: AccountContext): MailProvider {
-  const box = () => fakeMailboxFor(ctx.address);
+export function createFakeAdapter(
+  ctx: AccountContext,
+  env: { fakeMailboxes: FakeMailboxStore },
+): MailProvider {
+  const box = () => loadFakeMailbox(env.fakeMailboxes, ctx.address);
 
   return {
     async listChanges(cursor: SyncCursor | null, options: ListChangesOptions = {}): Promise<ChangePage> {
       const pageSize = options.pageSize ?? DEFAULT_PAGE_SIZE;
       const parsed = cursor === null ? null : parseCursor(cursor);
+      const mailbox = await box();
 
-      if (parsed === null) return backfill(box(), startBackfill(box(), options.since), pageSize);
-      if (isBackfill(parsed)) return backfill(box(), parsed, pageSize);
-      return followLog(box(), parsed.seq, pageSize);
+      if (parsed === null) return backfill(mailbox, startBackfill(mailbox, options.since), pageSize);
+      if (isBackfill(parsed)) return backfill(mailbox, parsed, pageSize);
+      return followLog(mailbox, parsed.seq, pageSize);
     },
 
     async getBody(providerMessageId) {
-      return box().mustGet(providerMessageId).body;
+      return (await box()).mustGet(providerMessageId).body;
     },
 
     async search(query, limit = 50) {
       const q = query.toLowerCase();
-      return box()
+      return (await box())
         .allMessages()
         .filter(({ message, body }) =>
           [message.subject, message.from.address, message.from.name ?? "", body.text ?? ""].some((field) =>
@@ -72,15 +103,16 @@ export function createFakeAdapter(ctx: AccountContext): MailProvider {
     },
 
     async apply(providerMessageId, action: Action) {
-      box().mustGet(providerMessageId);
-      switch (action.type) {
-        case "move":
-          return box().update(providerMessageId, { location: action.location });
-        case "setRead":
-          return box().update(providerMessageId, { isRead: action.value });
-        case "setStarred":
-          return box().update(providerMessageId, { isStarred: action.value });
-      }
+      await changeFakeMailbox(env.fakeMailboxes, ctx.address, (mailbox) => {
+        switch (action.type) {
+          case "move":
+            return mailbox.update(providerMessageId, { location: action.location });
+          case "setRead":
+            return mailbox.update(providerMessageId, { isRead: action.value });
+          case "setStarred":
+            return mailbox.update(providerMessageId, { isStarred: action.value });
+        }
+      });
     },
   };
 }

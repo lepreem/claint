@@ -7,6 +7,17 @@ import { MessageNotFoundError } from "../types";
 
 type Stored = { message: ProviderMessage; body: MessageBody };
 
+// A whole mailbox as plain JSON, for saving it between calls (see FakeMailboxStore in index.ts).
+// Same as the in-memory form, except dates are milliseconds.
+export type FakeMailboxState = {
+  seq: number;
+  log: { seq: number; providerMessageId: string }[];
+  messages: { message: Omit<ProviderMessage, "sentAt"> & { sentAt: number }; body: MessageBody }[];
+};
+
+// Like Gmail, only the most recent changes are remembered. Older cursors expire.
+const HISTORY_LIMIT = 1000;
+
 export class FakeMailbox {
   private messages = new Map<string, Stored>();
   // Every change, in order: which message changed at which sequence number.
@@ -17,6 +28,29 @@ export class FakeMailbox {
     for (const { message, body } of seed.messages ?? []) {
       this.messages.set(message.providerMessageId, { message: { ...message }, body });
     }
+  }
+
+  static fromState(state: FakeMailboxState): FakeMailbox {
+    const mailbox = new FakeMailbox({
+      messages: state.messages.map(({ message, body }) => ({
+        message: { ...message, sentAt: new Date(message.sentAt) },
+        body,
+      })),
+    });
+    mailbox.seq = state.seq;
+    mailbox.log = state.log.map((entry) => ({ ...entry }));
+    return mailbox;
+  }
+
+  toState(): FakeMailboxState {
+    return {
+      seq: this.seq,
+      log: this.log.map((entry) => ({ ...entry })),
+      messages: this.allMessages().map(({ message, body }) => ({
+        message: { ...message, sentAt: message.sentAt.getTime() },
+        body,
+      })),
+    };
   }
 
   // --- What the "provider server" does on its own -------------------------------------------
@@ -76,5 +110,6 @@ export class FakeMailbox {
   private record(providerMessageId: string) {
     this.seq += 1;
     this.log.push({ seq: this.seq, providerMessageId });
+    if (this.log.length > HISTORY_LIMIT) this.log = this.log.slice(-HISTORY_LIMIT);
   }
 }

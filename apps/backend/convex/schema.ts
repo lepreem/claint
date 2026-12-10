@@ -50,6 +50,29 @@ true satisfies Same<Infer<typeof address>, Address>;
 true satisfies Same<Infer<typeof hints>, Hints>;
 true satisfies Same<Infer<typeof unsubscribe>, Unsubscribe>;
 
+// The part of a message row that sync copies from the provider. Everything else on the row is ours.
+export const syncedMessage = v.object({
+  // Unique per account.
+  providerMessageId: v.string(),
+  providerThreadId: v.string(),
+  // The Message-ID header. Same value in two accounts = the same email (cc'd to both).
+  internetMessageId: v.optional(v.string()),
+
+  fromAddress: v.string(),
+  fromName: v.optional(v.string()),
+  to: v.array(address),
+  cc: v.array(address),
+  sentAt: v.number(),
+
+  location,
+  isRead: v.boolean(),
+  isStarred: v.boolean(),
+  hints,
+  hasAttachments: v.boolean(),
+  unsubscribe: v.optional(unsubscribe),
+});
+export type SyncedMessage = Infer<typeof syncedMessage>;
+
 export default defineSchema({
   users: defineTable({
     // Unique.
@@ -68,8 +91,14 @@ export default defineSchema({
     // OAuth tokens etc, encrypted with the user's key.
     sealedCredentials: v.optional(v.bytes()),
     // Where sync left off, in whatever shape the adapter needs (Gmail: a historyId,
-    // Outlook: a delta link per folder, ...). Missing until the first sync.
+    // Outlook: a delta link per folder, ...). Missing until the first sync, and while a full sync
+    // hasn't saved its first page yet.
     providerCursor: v.optional(v.any()),
+    // Goes up by one each time sync saves something. A sync only saves if this is still the
+    // number it read at the start, so two syncs of one account can't overwrite each other.
+    syncVersion: v.number(),
+    // Set while a full sync (a download from scratch) is running. See convex/sync.ts.
+    fullSync: v.optional(v.object({ startedAt: v.number(), since: v.number() })),
     lastSyncedAt: v.optional(v.number()),
   })
     // Unique per (userId, provider, address).
@@ -86,27 +115,14 @@ export default defineSchema({
   messages: defineTable({
     userId: v.id("users"),
     accountId: v.id("accounts"),
-    // Unique per account.
-    providerMessageId: v.string(),
-    providerThreadId: v.string(),
-    // The Message-ID header. Same value in two accounts = the same email (cc'd to both).
-    internetMessageId: v.optional(v.string()),
-
-    fromAddress: v.string(),
-    fromName: v.optional(v.string()),
-    to: v.array(address),
-    cc: v.array(address),
-    sentAt: v.number(),
-
-    location,
-    isRead: v.boolean(),
-    isStarred: v.boolean(),
-    hints,
-    hasAttachments: v.boolean(),
-    unsubscribe: v.optional(unsubscribe),
+    ...syncedMessage.fields,
+    // Which full sync last saw this message (its `startedAt`). At the end of a full sync, messages
+    // it didn't see are gone from the provider and get deleted. See convex/sync.ts.
+    seenInFullSync: v.optional(v.number()),
   })
     .index("by_account_provider_message", ["accountId", "providerMessageId"])
     .index("by_account_thread", ["accountId", "providerThreadId"])
+    .index("by_account_sent", ["accountId", "sentAt"])
     .index("by_user_location_sent", ["userId", "location", "sentAt"])
     .index("by_user_from", ["userId", "fromAddress"])
     .index("by_user_internet_id", ["userId", "internetMessageId"]),
@@ -136,4 +152,13 @@ export default defineSchema({
   })
     .index("by_message", ["messageId"])
     .searchIndex("search_tokens", { searchField: "searchTokens", filterFields: ["userId"] }),
+
+  // DEV ONLY. Where the fake provider keeps each fake mailbox between function runs, since the
+  // fake has no servers of its own (FakeMailboxStore in @claint/providers). Unused by real
+  // providers. Unique per address.
+  devFakeMailboxes: defineTable({
+    address: v.string(),
+    // FakeMailboxState. Only the fake adapter reads it.
+    state: v.any(),
+  }).index("by_address", ["address"]),
 });
