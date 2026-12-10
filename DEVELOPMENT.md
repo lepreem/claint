@@ -32,6 +32,8 @@ commit.
 - Give an `if` a named boolean when its condition is an expression, so it reads as a sentence:
   `const isOnboarding = syncState === null; if (isOnboarding) ...`. A plain variable or a direct
   null check is fine as it is.
+- A variable that holds a field keeps the field's name: `const unfinishedFullSync =
+syncState.unfinishedFullSync`, not `const fullSync = ...`. One thing, one name.
 - Comments say why, not what. If a line needs a comment to say what it does, rename or restructure
   it instead. The design lives in SPEC.md, not in file headers.
 - Every `ctx.db.get/patch/replace/delete` names its table: `ctx.db.get("accounts", id)` (lint).

@@ -58,13 +58,13 @@ export const syncAccount = internalAction({
 
     for (let pages = 0; pages < PAGES_PER_RUN; pages++) {
       if (syncState === null) return;
-      const fullSync = syncState.unfinishedFullSync;
+      const unfinishedFullSync = syncState.unfinishedFullSync;
 
       let page: ChangePage;
       try {
         page = await adapter.listChanges(syncState.providerCursor ?? null, {
           pageSize,
-          since: fullSync && new Date(fullSync.since),
+          since: unfinishedFullSync && new Date(unfinishedFullSync.since),
         });
       } catch (error) {
         const isCursorExpired = error instanceof CursorExpiredError;
@@ -85,8 +85,8 @@ export const syncAccount = internalAction({
 
       const isCaughtUp = !page.hasMore;
       if (isCaughtUp) {
-        const finishedFullSync = syncState !== null && fullSync !== undefined;
-        if (finishedFullSync) await sweep(ctx, accountId, fullSync.startedAt);
+        const shouldSweep = syncState !== null && unfinishedFullSync !== undefined;
+        if (shouldSweep) await sweep(ctx, accountId, unfinishedFullSync.startedAt);
         return;
       }
     }
@@ -142,8 +142,10 @@ export const savePage = internalMutation({
     if (account === null) return null;
 
     // During a full sync, every message saved is stamped, so the sweep can tell which ones it saw.
-    const fullSync = syncState.unfinishedFullSync;
-    const fullSyncStamp = fullSync ? { seenInFullSync: fullSync.startedAt } : {};
+    const unfinishedFullSync = syncState.unfinishedFullSync;
+    const fullSyncStamp = unfinishedFullSync
+      ? { seenInFullSync: unfinishedFullSync.startedAt }
+      : {};
 
     for (const change of changes) {
       if (change.type === "delete") {
@@ -203,20 +205,22 @@ export const sweepBatch = internalMutation({
     { accountId, startedAt, cursor },
   ): Promise<{ isDone: boolean; cursor: string }> => {
     const syncState = await findSyncState(ctx, accountId);
-    const fullSync = syncState?.unfinishedFullSync;
+    const unfinishedFullSync = syncState?.unfinishedFullSync;
     // If a newer full sync started meanwhile, it does its own sweep.
     const isSameFullSync =
-      syncState !== null && fullSync !== undefined && fullSync.startedAt === startedAt;
+      syncState !== null &&
+      unfinishedFullSync !== undefined &&
+      unfinishedFullSync.startedAt === startedAt;
     if (!isSameFullSync) return { isDone: true, cursor: "" };
 
     const batch = await ctx.db
       .query("messages")
       .withIndex("by_account_sent", (q) =>
-        q.eq("accountId", accountId).gte("sentAt", sweepFrom(fullSync)),
+        q.eq("accountId", accountId).gte("sentAt", sweepFrom(unfinishedFullSync)),
       )
       .paginate({ numItems: SWEEP_BATCH, cursor });
     for (const message of batch.page) {
-      const isGoneFromProvider = missedByFullSync(message, fullSync);
+      const isGoneFromProvider = missedByFullSync(message, unfinishedFullSync);
       if (isGoneFromProvider) await deleteMessage(ctx, message._id);
     }
 
