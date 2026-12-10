@@ -1,7 +1,5 @@
-// DEV ONLY. The fake provider's side of things: where its mailboxes are kept between function runs
-// (the devFakeMailboxes table), and commands that act as the "outside world" of a fake account,
-// so the sync engine can be tried against the local backend. All internal: clients can't call
-// them, `bunx convex run` can.
+// Dev only: the fake provider's storage (the devFakeMailboxes table), and commands that change a
+// fake mailbox from outside, to try sync against the local backend:
 //
 //   bunx convex run dev/fakeProvider:createAccount '{"address": "alex@example.com"}'
 //   bunx convex run dev/fakeProvider:receive '{"address": "alex@example.com", "subject": "Hi"}'
@@ -9,8 +7,8 @@
 //   bunx convex run dev/fakeProvider:forgetHistory '{"address": "alex@example.com"}'
 //   bunx convex run dev/fakeProvider:sync '{"address": "alex@example.com"}'
 //
-// receive and deletePermanently tell us about the change right away, like a Gmail push
-// notification. Pass "notify": false to change the mailbox while "our server is down".
+// receive and deletePermanently start a sync right away, like a Gmail push notification.
+// "notify": false skips that, as if our server were down.
 
 import {
   type FakeMailboxState,
@@ -28,10 +26,6 @@ import {
   internalQuery,
 } from "../_generated/server";
 
-// --- The fake's storage -------------------------------------------------------------------------
-
-// The fake adapter loads and saves its mailbox through this. Each call is one of the two
-// functions below.
 export function fakeMailboxStore(ctx: ActionCtx): FakeMailboxStore {
   return {
     load: (address) => ctx.runQuery(internal.dev.fakeProvider.load, { address }),
@@ -64,10 +58,7 @@ export const save = internalMutation({
   },
 });
 
-// --- Dev commands -------------------------------------------------------------------------------
-
-// A user with one fake account at `address`, whose mailbox starts as the sample mailbox. Starts
-// the first sync.
+// The mailbox starts as the sample mailbox.
 export const createAccount = internalMutation({
   args: { address: v.string() },
   handler: async (ctx, { address }): Promise<Id<"accounts">> => {
@@ -97,7 +88,6 @@ export const createAccount = internalMutation({
   },
 });
 
-// New mail arrives, and the provider tells us (like a Gmail push notification).
 export const receive = internalAction({
   args: {
     address: v.string(),
@@ -134,7 +124,7 @@ export const receive = internalAction({
   },
 });
 
-// The user empties the trash in the provider's own app: the message is gone for good.
+// Gone for good, as when the user empties the trash in Gmail itself.
 export const deletePermanently = internalAction({
   args: { address: v.string(), providerMessageId: v.string(), notify: v.optional(v.boolean()) },
   handler: async (ctx, { address, providerMessageId, notify = true }) => {
@@ -147,8 +137,7 @@ export const deletePermanently = internalAction({
   },
 });
 
-// The provider forgets its change history, as Gmail does after about a week. The next sync finds
-// its cursor expired and does a full sync. Doesn't start a sync, so you can change things first.
+// Like Gmail forgetting history after about a week: the next sync's cursor has expired.
 export const forgetHistory = internalAction({
   args: { address: v.string() },
   handler: async (ctx, { address }) => {
@@ -162,7 +151,6 @@ export const forgetHistory = internalAction({
 export const sync = internalMutation({
   args: { address: v.string() },
   handler: async (ctx, { address }) => {
-    // Dev only, so reading every account is fine.
     const accounts = await ctx.db.query("accounts").collect();
     const account = accounts.find((a) => a.provider === "fake" && a.address === address);
     if (!account)

@@ -1,24 +1,4 @@
-// The sync engine: keeps each account's rows in the `messages` table matching what the provider has.
-// One account at a time: a user with three Gmail accounts has three separate syncs. The rules it
-// follows (how far back a full sync goes, what the sweep deletes) are in packages/core/src/sync.ts.
-//
-// syncAccount (an action, because it calls the provider over the network) reads the account once,
-// then loops:
-//   1. ask the adapter for the next page of changes since the sync state's cursor
-//   2. savePage: save the changes AND the new cursor, in one transaction
-// until the adapter says there's nothing more right now. Because step 2 is one transaction, the
-// changes and the cursor can't get out of step: if anything fails, neither is saved, and the next
-// run asks for the same changes again.
-//
-// Two syncs of one account at once (a push and a timer): every save adds one to the sync state's
-// version, and a save only happens if the version is still the one that sync last saw. The sync
-// that fell behind stops.
-//
-// Full sync: with no cursor (a new account, or the provider has forgotten our old cursor and
-// throws CursorExpiredError) we download everything from the last FULL_SYNC_DAYS. That download
-// says what exists, not what was deleted while we weren't looking. So every message it saves is
-// stamped with the full sync's start time, and once it's done, sweepBatch deletes the messages in
-// that window without the stamp ("mark and sweep").
+// Keeps an account's messages matching what its provider has. How it works: SPEC.md "Sync".
 
 import { missedByFullSync, newFullSync, sweepFrom } from "@claint/core";
 import {
@@ -44,8 +24,7 @@ import type { Account, SyncState } from "./lib/types";
 import { type SyncedMessage, syncedMessage } from "./schema";
 
 const PAGE_SIZE = 100;
-// After this many pages a run hands over to a fresh run, to stay inside Convex's time limit for an
-// action.
+// A run hands over to a fresh run after this many pages, to stay inside Convex's action time limit.
 const PAGES_PER_RUN = 50;
 const SWEEP_BATCH = 500;
 
@@ -56,28 +35,25 @@ const syncedChange = v.union(
 type SyncedChange = Infer<typeof syncedChange>;
 
 export const syncAccount = internalAction({
-  // pageSize: only tests change it.
   args: { accountId: v.id("accounts"), pageSize: v.optional(v.number()) },
   handler: async (ctx, { accountId, pageSize = PAGE_SIZE }): Promise<void> => {
-    // The account doesn't change during a sync, so it's read once.
     const account = await ctx.runQuery(internal.sync.getAccount, { accountId });
     const canSync = account !== null && account.status === "active";
     if (!canSync) return;
 
     const adapter = adapterFor(
       account.provider,
-      // Decrypting sealedCredentials comes with the Gmail adapter (step 4).
+      // TODO(step 4): decrypt sealedCredentials.
       { address: account.address, credentials: null },
-      // Where the fake adapter keeps its pretend mailbox. Real adapters ignore it.
       { fakeMailboxes: fakeMailboxStore(ctx) },
     );
 
-    // The sync state changes with every page. Each mutation below returns the new one, or null if
-    // another sync of this account saved first; that sync carries on, and this one stops.
+    // Each mutation returns the new sync state, or null if another sync of this account saved
+    // first. That sync carries on; this one stops.
     let syncState = await ctx.runQuery(internal.sync.getSyncState, { accountId });
     const isOnboarding = syncState === null;
     if (isOnboarding) {
-      syncState = await ctx.runMutation(internal.sync.startFullSync, { accountId, version: null });
+      syncState = await ctx.runMutation(internal.sync.resetSyncState, { accountId, version: null });
     }
 
     for (let pages = 0; pages < PAGES_PER_RUN; pages++) {
@@ -93,7 +69,7 @@ export const syncAccount = internalAction({
       } catch (error) {
         const isCursorExpired = error instanceof CursorExpiredError;
         if (!isCursorExpired) throw error;
-        syncState = await ctx.runMutation(internal.sync.startFullSync, {
+        syncState = await ctx.runMutation(internal.sync.resetSyncState, {
           accountId,
           version: syncState.version,
         });
@@ -128,10 +104,9 @@ export const getSyncState = internalQuery({
   handler: (ctx, { accountId }): Promise<SyncState | null> => findSyncState(ctx, accountId),
 });
 
-// Forgets the cursor, so the next listChanges downloads everything again. `version` is the sync
-// state's version as the caller last saw it, or null if the account had no sync state yet.
-// Returns the new sync state, or null if another sync saved first.
-export const startFullSync = internalMutation({
+// Forgets the cursor, so the pages that follow are a full sync. `version` is null for an account
+// with no sync state yet.
+export const resetSyncState = internalMutation({
   args: { accountId: v.id("accounts"), version: v.union(v.number(), v.null()) },
   handler: async (ctx, { accountId, version }): Promise<SyncState | null> => {
     const syncState = await findSyncState(ctx, accountId);
@@ -152,8 +127,6 @@ export const startFullSync = internalMutation({
   },
 });
 
-// Saves one page of changes and the cursor that comes after it. Returns the new sync state, or
-// null if another sync saved something since this one last saw the sync state.
 export const savePage = internalMutation({
   args: {
     accountId: v.id("accounts"),
@@ -214,7 +187,7 @@ async function sweep(ctx: ActionCtx, accountId: Id<"accounts">, startedAt: numbe
   }
 }
 
-// Deletes one batch of messages the full sync didn't see. The last batch marks the full sync done.
+// Deletes one batch of messages the full sync didn't see. The last batch ends the full sync.
 export const sweepBatch = internalMutation({
   args: {
     accountId: v.id("accounts"),
@@ -227,7 +200,7 @@ export const sweepBatch = internalMutation({
   ): Promise<{ isDone: boolean; cursor: string }> => {
     const syncState = await findSyncState(ctx, accountId);
     const fullSync = syncState?.unfinishedFullSync;
-    // A newer full sync started meanwhile; it will do its own sweep.
+    // If a newer full sync started meanwhile, it does its own sweep.
     const isSameFullSync =
       syncState !== null && fullSync !== undefined && fullSync.startedAt === startedAt;
     if (!isSameFullSync) return { isDone: true, cursor: "" };
@@ -257,15 +230,13 @@ function findSyncState(ctx: QueryCtx, accountId: Id<"accounts">) {
     .unique();
 }
 
-// A provider's change as the savePage mutation takes it. For an upsert, the message becomes a row
-// for the messages table. Subject, snippet and providerTagNames are deliberately left out: we
-// don't store them (SPEC.md "Data: what lives where"). Triage (step 5) will read them from the
-// page while it's in memory.
 function toSyncedChange(change: Change): SyncedChange {
   if (change.type === "delete") return change;
   return { type: "upsert", message: toSyncedMessage(change.message) };
 }
 
+// Subject, snippet and providerTagNames are left out: we don't store them (SPEC.md "Data: what
+// lives where").
 function toSyncedMessage(m: ProviderMessage): SyncedMessage {
   return {
     providerMessageId: m.providerMessageId,
@@ -285,8 +256,8 @@ function toSyncedMessage(m: ProviderMessage): SyncedMessage {
   };
 }
 
-// Every synced field set to undefined. patch() leaves fields it isn't given untouched, so without
-// this a field the provider stopped sending (say, the unsubscribe link) would keep its old value.
+// patch() keeps fields it isn't given, so a field the provider stopped sending (say, the
+// unsubscribe link) must be set to undefined explicitly to be removed.
 const unsetSyncedFields = Object.fromEntries(
   Object.keys(syncedMessage.fields).map((key) => [key, undefined]),
 ) as Partial<SyncedMessage>;

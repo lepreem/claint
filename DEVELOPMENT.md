@@ -32,9 +32,22 @@ commit.
 - Give an `if` a named boolean when its condition is an expression, so it reads as a sentence:
   `const isOnboarding = syncState === null; if (isOnboarding) ...`. A plain variable or a direct
   null check is fine as it is.
+- Comments say why, not what. If a line needs a comment to say what it does, rename or restructure
+  it instead. The design lives in SPEC.md, not in file headers.
 - Every `ctx.db.get/patch/replace/delete` names its table: `ctx.db.get("accounts", id)` (lint).
 - In `apps/backend/convex/`: files directly in it hold routes, `dev/` holds dev-only routes, `lib/`
   holds plain helpers and never routes (lint).
+
+## Database conventions
+
+- A `provider` prefix (`providerCursor`, `providerMessageId`) means only that account's adapter
+  knows what the value means. The rest of the app stores it, passes it back, and at most compares
+  two for equality. Exception: `accounts.provider`, which picks the adapter.
+- `sealed` fields are encrypted with the user's key; the database only sees ciphertext.
+- Convex has no unique constraints. A field or index marked `// unique` in `schema.ts` is kept
+  unique by checking the index before inserting, inside the same mutation (one transaction, so no
+  other write can slip in between).
+- Times are milliseconds since the epoch.
 
 ## Trying sync by hand
 
