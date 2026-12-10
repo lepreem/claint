@@ -97,23 +97,23 @@ writing an adapter, nothing else. Roughly:
 Adapters, in order: **fake** (sample mailbox file, used for development and tests),
 **Gmail**, **Outlook**. IMAP later.
 
-The contract lives in `apps/server/src/providers/types.ts`. Adding a provider means adding its value
-to the `provider` enum and its adapter to the registry (`providers/index.ts`); the registry won't
-compile until both exist. Every adapter must pass the shared contract tests
-(`providers/contract.ts`).
+The contract lives in `packages/providers/src/types.ts`. Adding a provider means adding it to
+`PROVIDERS` in `packages/core` and its adapter to the registry (`packages/providers/src/index.ts`);
+the registry won't compile until both exist. Every adapter must pass the shared contract tests
+(`packages/providers/src/contract.ts`).
 
-Adapters are black boxes, enforced by a lint rule (`apps/server/eslint-rules/provider-imports.js`):
-outside `src/providers/` the app imports only `providers/index.ts`, and outside
-`src/providers/<name>/` code imports only that adapter's `index.ts`.
+Adapters are black boxes: each `packages/providers/src/<name>/` folder is a boundary (see
+"Code layout").
 
 Each adapter's sync cursor is its own shape (Gmail: a history id, Outlook: a delta link per
 folder), stored as opaque JSON. The app saves it and hands it back; only the adapter reads it.
 
 ## Data: what lives where
 
-Gmail/Outlook stay the source of truth for mail. Our server is the source of truth for our state.
+Gmail/Outlook stay the source of truth for mail. Our backend (Convex) is the source of truth for
+our state.
 
-**Server stores:**
+**Backend stores:**
 - users, accounts, OAuth tokens (encrypted)
 - per-message reference: our ID, provider IDs, thread, sender, recipients, date, location, tags,
   flags, sync cursors
@@ -123,17 +123,18 @@ Gmail/Outlook stay the source of truth for mail. Our server is the source of tru
 - user memory, preferences, AI feature switches
 - action log (for undo)
 
-**Server does not store** email bodies. They're fetched from the provider when needed, processed
+**Backend does not store** email bodies. They're fetched from the provider when needed, processed
 in memory, and discarded.
 
-**Client** (web first) keeps a local SQLite database (WebAssembly, saved in the browser's private
-file storage, running in a web worker):
-- a copy of the user's server state, synced by version number: every row has a version, the server
-  pings over WebSocket when something changes, and the client asks for "everything since N".
-  Versions come from a per-user counter (not a global sequence) so they always become visible in
-  order; see `apps/server/drizzle/0001_sync_versions.sql`. Deletes are soft (`deleted_at`) so the
-  client learns about them.
-- cached email bodies. Opening an email shows the cached body straight away and refetches in the
+**Client** (web first):
+- **Live data:** subscribes to Convex queries ("my queue", "messages in this tag"). When anything a
+  query depends on changes, Convex re-runs it and pushes the new result. No hand-written sync.
+- **Read-only offline copy:** the client also saves what it receives (queue, message lists) and
+  email bodies into a local SQLite database (WebAssembly, saved in the browser's private file
+  storage, running in a web worker). Offline, the app shows that copy and disables actions.
+  Writing while offline (archive on a plane, sync later) is out of scope: it needs conflict
+  resolution between offline edits and the server.
+- **Body cache:** opening an email shows the cached body straight away and refetches in the
   background, updating the UI if anything changed. The queue predicts what you'll open next, so
   bodies for the top items are prefetched.
 
@@ -155,9 +156,10 @@ question in the queue. Calls carrying email content use OpenRouter providers tha
 the data.
 
 **Orchestration:** event-driven, not a long-running agent. New mail → Jev triage → (if needed) an
-LLM matter agent with the matter record plus user memory. Workers are stateless and load the user's
-data each run. Jobs that write matters run one at a time per user, so two emails arriving together
-can't create duplicate matters.
+LLM matter agent with the matter record plus user memory. Workers are stateless (Convex actions and
+mutations, scheduled with Convex's scheduler and the Workpool component for retries and throttling)
+and load the user's data each run. Convex runs every mutation as an isolated transaction and retries
+on conflict, so two emails arriving together can't create duplicate matters.
 
 **Memory:**
 - **Per subject:** the matter record itself (fact timeline + summary).
@@ -173,37 +175,59 @@ are shown to the user.
 Three sources in parallel; results stream in as they arrive:
 
 1. **Client SQLite:** instant, covers cached mail.
-2. **Server:** exact-word search over index cards and identifiers (catches "#A-4471") plus
-   embedding search for meaning.
+2. **Backend:** exact-word search over index cards and identifiers (catches "#A-4471") using a
+   Convex search index, plus embedding search for meaning using a Convex vector index.
 3. **Provider search** through the adapter: the long tail we never stored.
 
 Results are deduplicated by message, then the top ~20 are ranked by Jev ("is this the one?").
 
-Index cards are encrypted, so Postgres can't search their text directly. Instead each normalized
+Index cards are encrypted, so the database can't search their text directly. Instead each normalized
 word is stored as a keyed hash (a "blind index"), which allows exact-word matches without the
 database seeing the word. Fuzzy and prefix matching come from embeddings and the client's local
 search. Embeddings are stored unencrypted (they must be, to be searchable).
 
 ## Stack
 
-- TypeScript end to end, Bun as runtime and package manager, monorepo with workspaces
-- `apps/server`: Hono (API + sync + workers)
-- `apps/web`: React (later step)
-- `packages/shared`: types shared by client and server (when needed)
-- Postgres + pgvector, Drizzle ORM
-- Jobs: pg-boss (Postgres-backed). Hidden behind a small interface so it can be swapped later.
-- Live updates: WebSocket, fed by Postgres LISTEN/NOTIFY
+- TypeScript end to end. Bun as package manager and test runner (Vitest for Convex functions,
+  via `convex-test`). Monorepo with workspaces.
+- **Convex** as backend: database, functions, scheduler, reactive queries, text and vector search,
+  HTTP endpoints (provider webhooks, OAuth callbacks). Runs locally for development.
+- React web client (later step)
+
+## Code layout
+
+```
+packages/core       domain types and the real logic (queue ordering, conflict resolution, ...)
+packages/providers  the MailProvider contract and one folder per adapter
+apps/backend        Convex: schema and functions. A thin layer: load data, call core, save.
+apps/web            the client (later)
+```
+
+Dependency direction: `core <- providers <- backend <- web`. Core imports nothing of ours, providers
+import only core, only the backend touches the database, and the web app talks to the backend
+through Convex's generated API. Keeping the real logic out of Convex means leaving Convex later
+would mean rewriting the thin layer, not the logic.
+
+Enforced three ways:
+- **Packages** expose only their `index.ts` (`exports` in each `package.json`), so deep imports like
+  `@claint/providers/src/fake/sample` don't compile.
+- **Boundary folders** inside a package (each adapter in `packages/providers/src/*`) may only be
+  imported through their `index.ts`. Lint rule: `eslint-rules/module-boundaries.js`. Adding a
+  boundary is one line in `eslint.config.js`.
+- **Direction** between packages: `no-restricted-imports` in `eslint.config.js`.
+
+Ordinary folders (inside `apps/backend/convex`, inside the web app) don't get the rule.
 
 ## Build order
 
 0. Spec + project setup
-1. Database schema
-2. Adapter contract + fake adapter ← you are here
-3. Sync engine (against the fake adapter)
+1. Database schema (moved from Postgres to Convex)
+2. Adapter contract + fake adapter
+3. Sync engine (against the fake adapter) ← next
 4. Gmail adapter
 5. Triage with Jev
 6. Matters and the queue
-7. Web client with local SQLite
+7. Web client with read-only offline copy
 8. Search
 9. Outlook adapter (proves the contract is provider-neutral)
 
@@ -219,5 +243,10 @@ search. Embeddings are stored unencrypted (they must be, to be searchable).
 - Gmail's read/modify scopes are "restricted": past 100 users we need a paid security
   assessment (CASA). Microsoft's publisher verification is lighter.
 - OpenRouter's Decisions API (Jev) is alpha. We wrap it so changes stay in one place.
+- Convex lock-in: mitigated by keeping logic in `packages/core` (see "Code layout") and by Convex
+  being open source and self-hostable.
+- Convex cost: rough estimate $0.30-1 per active user per month, driven by action time spent
+  waiting on AI/provider calls (batch them) and embedding storage (keep embeddings small). To be
+  measured once sync and triage run.
 - Index cards and embeddings aren't zero information. The privacy claim is "we don't keep your
   emails, we keep the AI's notes about them, encrypted".

@@ -1,8 +1,10 @@
 // The adapter registry: the one place that maps a provider to its adapter.
-// The Record type makes this fail to compile if a provider in the database enum has no adapter.
+// The Record type makes this fail to compile if a provider in PROVIDERS (@claint/core) has no
+// adapter.
 
+import type { Provider } from "@claint/core";
 import { createFakeAdapter } from "./fake";
-import type { AccountContext, MailProvider, Provider } from "./types";
+import type { AccountContext, MailProvider } from "./types";
 
 const adapters: Record<Provider, (ctx: AccountContext) => MailProvider> = {
   fake: createFakeAdapter,

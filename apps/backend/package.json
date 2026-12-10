@@ -1,0 +1,24 @@
+{
+  "name": "@claint/backend",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api": "./convex/_generated/api.js"
+  },
+  "scripts": {
+    "dev": "convex dev",
+    "test": "vitest run",
+    "typecheck": "tsc -p convex"
+  },
+  "dependencies": {
+    "@claint/core": "workspace:*",
+    "@claint/providers": "workspace:*",
+    "convex": "1.46.0"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "5.0.0",
+    "convex-test": "0.0.61",
+    "vite": "8.3.4",
+    "vitest": "5.0.3"
+  }
+}

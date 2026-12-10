@@ -3,16 +3,9 @@
 // Everything above this line speaks only these types. Gmail labels, Outlook folders, history ids,
 // delta links, token refreshes: all of it is resolved inside the adapter.
 
-import type { Address, Hints, Unsubscribe, location, provider } from "../db/schema";
+import type { Address, Hints, Json, Location, MovableLocation, Unsubscribe } from "@claint/core";
 
-export type Provider = (typeof provider.enumValues)[number];
-export type Location = (typeof location.enumValues)[number];
-
-// Locations a user can move a message to. "sent" and "drafts" are set by the provider.
-export type MovableLocation = Exclude<Location, "sent" | "drafts">;
-
-// Any JSON value. The adapter decides the shape; the app stores it and hands it back.
-export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+// The adapter decides the cursor's shape; the app stores it and hands it back.
 export type SyncCursor = Json;
 
 // One message in our normalized mailbox model (SPEC.md "Mailbox model").

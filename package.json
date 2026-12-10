@@ -1,17 +1,21 @@
 {
   "name": "claint",
   "private": true,
+  "type": "module",
   "workspaces": [
     "apps/*",
     "packages/*"
   ],
   "scripts": {
-    "db:up": "docker compose up -d",
-    "db:down": "docker compose down",
-    "db:migrate": "bun --filter @claint/server db:migrate",
-    "dev": "bun --filter @claint/server dev",
+    "dev": "bun --filter @claint/backend dev",
     "test": "bun --filter '*' test",
     "typecheck": "bun --filter '*' typecheck",
-    "lint": "bun --filter '*' lint"
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.2",
+    "eslint": "10.12.0",
+    "typescript": "^6",
+    "typescript-eslint": "8.71.1"
   }
 }
