@@ -1,7 +1,7 @@
 // Helpers for the messages table, shared by every function that reads or writes it.
 
-import type { Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 // The message with this provider id in this account, or null.
 export function findMessage(ctx: QueryCtx, accountId: Id<"accounts">, providerMessageId: string) {

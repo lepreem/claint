@@ -26,8 +26,8 @@ import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
-import { fakeMailboxStore } from "./fakeProvider";
-import { deleteMessage, findMessage } from "./messages";
+import { fakeMailboxStore } from "./dev/fakeProvider";
+import { deleteMessage, findMessage } from "./lib/messages";
 import { type SyncedMessage, syncedMessage } from "./schema";
 
 const PAGE_SIZE = 100;
@@ -49,7 +49,7 @@ export const syncAccount = internalAction({
     for (let pages = 0; pages < PAGES_PER_RUN; pages++) {
       const account = await ctx.runQuery(internal.sync.getAccount, { accountId });
       if (account === null || account.status !== "active") return;
-      const { syncVersion, fullSync } = account;
+      const { syncVersion, fullSyncInProgress: fullSync } = account;
 
       if (account.providerCursor === undefined && fullSync === undefined) {
         await ctx.runMutation(internal.sync.startFullSync, { accountId, syncVersion });
@@ -60,6 +60,7 @@ export const syncAccount = internalAction({
         account.provider,
         // Decrypting sealedCredentials comes with the Gmail adapter (step 4).
         { address: account.address, credentials: null },
+        // Where the fake adapter keeps its pretend mailbox. Real adapters ignore it.
         { fakeMailboxes: fakeMailboxStore(ctx) },
       );
       let page: ChangePage;
@@ -121,7 +122,7 @@ export const savePage = internalMutation({
   handler: async (ctx, { accountId, syncVersion, changes, cursor }): Promise<boolean> => {
     const account = await ctx.db.get("accounts", accountId);
     if (account === null || account.syncVersion !== syncVersion) return false;
-    const stamp = account.fullSync ? { seenInFullSync: account.fullSync.startedAt } : {};
+    const stamp = account.fullSyncInProgress ? { seenInFullSync: account.fullSyncInProgress.startedAt } : {};
 
     for (const change of changes) {
       const providerMessageId =
@@ -154,7 +155,7 @@ export const startFullSync = internalMutation({
     if (account === null || account.syncVersion !== syncVersion) return;
     await ctx.db.patch("accounts", accountId, {
       providerCursor: undefined,
-      fullSync: newFullSync(Date.now()),
+      fullSyncInProgress: newFullSync(Date.now()),
       syncVersion: syncVersion + 1,
     });
   },
@@ -165,7 +166,7 @@ export const sweepBatch = internalMutation({
   args: { accountId: v.id("accounts"), startedAt: v.number(), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { accountId, startedAt, cursor }) => {
     const account = await ctx.db.get("accounts", accountId);
-    const fullSync = account?.fullSync;
+    const fullSync = account?.fullSyncInProgress;
     // A newer full sync started meanwhile; it will do its own sweep.
     if (fullSync?.startedAt !== startedAt) return { done: true, cursor: "" };
 
@@ -177,7 +178,7 @@ export const sweepBatch = internalMutation({
       if (missedByFullSync(message, fullSync)) await deleteMessage(ctx, message._id);
     }
 
-    if (batch.isDone) await ctx.db.patch("accounts", accountId, { fullSync: undefined });
+    if (batch.isDone) await ctx.db.patch("accounts", accountId, { fullSyncInProgress: undefined });
     return { done: batch.isDone, cursor: batch.continueCursor };
   },
 });

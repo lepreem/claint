@@ -97,8 +97,9 @@ export default defineSchema({
     // Goes up by one each time sync saves something. A sync only saves if this is still the
     // number it read at the start, so two syncs of one account can't overwrite each other.
     syncVersion: v.number(),
-    // Set while a full sync (a download from scratch) is running. See convex/sync.ts.
-    fullSync: v.optional(v.object({ startedAt: v.number(), since: v.number() })),
+    // Only there while a full sync (a download from scratch) is running, or was interrupted and
+    // will carry on with the next sync. See convex/sync.ts.
+    fullSyncInProgress: v.optional(v.object({ startedAt: v.number(), since: v.number() })),
     lastSyncedAt: v.optional(v.number()),
   })
     // Unique per (userId, provider, address).

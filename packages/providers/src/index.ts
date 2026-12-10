@@ -21,5 +21,11 @@ export function adapterFor(provider: Provider, ctx: AccountContext, env: Adapter
 }
 
 // For the backend's dev tools, which act as the fake provider's "outside world".
-export { changeFakeMailbox, type FakeMailboxState, type FakeMailboxStore } from "./fake";
+export {
+  type FakeMailbox,
+  type FakeMailboxState,
+  type FakeMailboxStore,
+  loadFakeMailbox,
+  saveFakeMailbox,
+} from "./fake";
 export * from "./types";

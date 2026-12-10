@@ -3,18 +3,19 @@ import { describeMailProviderContract, drain, latest } from "../contract";
 import type { ProviderMessage } from "../types";
 import { CursorExpiredError } from "../types";
 import type { FakeMailbox } from "./index";
-import { changeFakeMailbox, createFakeAdapter, memoryMailboxStore } from "./index";
+import { createFakeAdapter, loadFakeMailbox, memoryMailboxStore, saveFakeMailbox } from "./index";
 
 let counter = 0;
 
-// A fresh sample mailbox in its own store, so tests don't see each other's changes. `provider`
-// changes the mailbox from outside, the way the real provider's server would.
+// A fresh sample mailbox in its own store, so tests don't see each other's changes. Tests change the
+// mailbox from outside, the way the real provider's server would: load it, change it, save it.
 function freshAccount() {
   const address = "alex@example.com";
   const store = memoryMailboxStore();
   return {
     adapter: createFakeAdapter({ address, credentials: null }, { fakeMailboxes: store }),
-    provider: (change: (mailbox: FakeMailbox) => void) => changeFakeMailbox(store, address, change),
+    load: () => loadFakeMailbox(store, address),
+    save: (mailbox: FakeMailbox) => saveFakeMailbox(store, address, mailbox),
   };
 }
 
@@ -38,29 +39,35 @@ function incoming(subject: string, sentAt = new Date()): ProviderMessage {
 }
 
 describeMailProviderContract("fake", async () => {
-  const { adapter, provider } = freshAccount();
+  const { adapter, load, save } = freshAccount();
   return {
     adapter,
-    receive: (subject) => provider((mailbox) => mailbox.deliver(incoming(subject), { text: subject })),
+    async receive(subject) {
+      const mailbox = await load();
+      mailbox.deliver(incoming(subject), { text: subject });
+      await save(mailbox);
+    },
   };
 });
 
 test("a message removed for good shows up as a delete", async () => {
-  const { adapter, provider } = freshAccount();
+  const { adapter, load, save } = freshAccount();
   const { cursor } = await drain(adapter, null);
-  await provider((mailbox) => mailbox.remove("m-001"));
+  const mailbox = await load();
+  mailbox.remove("m-001");
+  await save(mailbox);
 
   const { changes } = await drain(adapter, cursor);
   expect(changes).toEqual([{ type: "delete", providerMessageId: "m-001" }]);
 });
 
 test("a message that changed several times is sent once, in its latest state", async () => {
-  const { adapter, provider } = freshAccount();
+  const { adapter, load, save } = freshAccount();
   const { cursor } = await drain(adapter, null);
-  await provider((mailbox) => {
-    mailbox.update("m-001", { isRead: true });
-    mailbox.update("m-001", { location: "archive" });
-  });
+  const mailbox = await load();
+  mailbox.update("m-001", { isRead: true });
+  mailbox.update("m-001", { location: "archive" });
+  await save(mailbox);
 
   const { changes } = await drain(adapter, cursor);
   expect(changes).toHaveLength(1);
@@ -68,26 +75,26 @@ test("a message that changed several times is sent once, in its latest state", a
 });
 
 test("an expired cursor throws CursorExpiredError", async () => {
-  const { adapter, provider } = freshAccount();
+  const { adapter, load, save } = freshAccount();
   const { cursor } = await drain(adapter, null);
-  await provider((mailbox) => {
-    mailbox.deliver(incoming("after the cursor"));
-    mailbox.forgetHistory();
-  });
+  const mailbox = await load();
+  mailbox.deliver(incoming("after the cursor"));
+  mailbox.forgetHistory();
+  await save(mailbox);
 
   await expect(adapter.listChanges(cursor)).rejects.toBeInstanceOf(CursorExpiredError);
 });
 
 test("changes made during a paged first sync are not lost", async () => {
-  const { adapter, provider } = freshAccount();
+  const { adapter, load, save } = freshAccount();
 
   const page1 = await adapter.listChanges(null, { pageSize: 5 });
   // While the first sync is half done: a message from page 1 changes, and new mail arrives.
   const firstId = page1.changes[0]!.type === "upsert" ? page1.changes[0]!.message.providerMessageId : "";
-  await provider((mailbox) => {
-    mailbox.update(firstId, { location: "trash" });
-    mailbox.deliver(incoming("arrived mid-sync"));
-  });
+  const mailbox = await load();
+  mailbox.update(firstId, { location: "trash" });
+  mailbox.deliver(incoming("arrived mid-sync"));
+  await save(mailbox);
 
   const rest = await drain(adapter, page1.cursor, 5);
   const state = latest([...page1.changes, ...rest.changes]);
@@ -108,11 +115,11 @@ test("first sync only goes back as far as `since`", async () => {
 });
 
 test("only the most recent 1000 changes are remembered", async () => {
-  const { adapter, provider } = freshAccount();
+  const { adapter, load, save } = freshAccount();
   const { cursor } = await drain(adapter, null);
-  await provider((mailbox) => {
-    for (let i = 0; i < 1001; i++) mailbox.update("m-001", { isRead: i % 2 === 0 });
-  });
+  const mailbox = await load();
+  for (let i = 0; i < 1001; i++) mailbox.update("m-001", { isRead: i % 2 === 0 });
+  await save(mailbox);
 
   await expect(adapter.listChanges(cursor)).rejects.toBeInstanceOf(CursorExpiredError);
 });

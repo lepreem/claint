@@ -24,9 +24,9 @@ commit.
 
 ## Trying sync by hand
 
-With `convex dev` running, the commands at the top of `apps/backend/convex/fakeProvider.ts` create
-a fake account, deliver mail, delete mail and expire the cursor. `bunx convex data messages` shows
-the result.
+With `convex dev` running, the commands at the top of `apps/backend/convex/dev/fakeProvider.ts`
+create a fake account, deliver mail, delete mail and expire the cursor. `bunx convex data messages`
+shows the result.
 
 ## In the Docker sandbox
 

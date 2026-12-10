@@ -25,6 +25,27 @@ export default [
   { files: ["packages/providers/**"], rules: forbid("@claint/backend", "@claint/web", "convex") },
   { files: ["apps/web/**"], rules: forbid("@claint/providers") },
 
+  // convex/lib holds plain helpers, not routes: it can't define queries, mutations or actions.
+  // Every route lives in a file directly in convex/ (or convex/dev/ for dev-only ones).
+  {
+    files: ["apps/backend/convex/lib/**"],
+    plugins: { "@typescript-eslint": tseslint.plugin },
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "_generated/server$",
+              allowTypeImports: true,
+              message: "convex/lib is for helpers; define routes in a file directly in convex/ (eslint.config.js).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // Every ctx.db.get/patch/replace/delete names its table, so you can see which table a line
   // touches. (Without one, Convex reads the table from inside the id.)
   {

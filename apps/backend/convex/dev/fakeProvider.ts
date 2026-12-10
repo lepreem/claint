@@ -3,11 +3,11 @@
 // so the sync engine can be tried against the local backend. All internal: clients can't call
 // them, `bunx convex run` can.
 //
-//   bunx convex run fakeProvider:createAccount '{"address": "alex@example.com"}'
-//   bunx convex run fakeProvider:receive '{"address": "alex@example.com", "subject": "Hi"}'
-//   bunx convex run fakeProvider:deletePermanently '{"address": "alex@example.com", "providerMessageId": "m-001"}'
-//   bunx convex run fakeProvider:forgetHistory '{"address": "alex@example.com"}'
-//   bunx convex run fakeProvider:sync '{"address": "alex@example.com"}'
+//   bunx convex run dev/fakeProvider:createAccount '{"address": "alex@example.com"}'
+//   bunx convex run dev/fakeProvider:receive '{"address": "alex@example.com", "subject": "Hi"}'
+//   bunx convex run dev/fakeProvider:deletePermanently '{"address": "alex@example.com", "providerMessageId": "m-001"}'
+//   bunx convex run dev/fakeProvider:forgetHistory '{"address": "alex@example.com"}'
+//   bunx convex run dev/fakeProvider:sync '{"address": "alex@example.com"}'
 //
 // receive and deletePermanently tell us about the change right away, like a Gmail push
 // notification. Pass "notify": false to change the mailbox while "our server is down".
@@ -15,25 +15,28 @@
 import {
   type FakeMailboxState,
   type FakeMailboxStore,
-  changeFakeMailbox,
+  loadFakeMailbox,
+  saveFakeMailbox,
 } from "@claint/providers";
 import { v } from "convex/values";
-import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import {
   type ActionCtx,
   internalAction,
   internalMutation,
   internalQuery,
-} from "./_generated/server";
+} from "../_generated/server";
 
 // --- The fake's storage -------------------------------------------------------------------------
 
+// The fake adapter loads and saves its mailbox through this. Each call is one of the two
+// functions below.
 export function fakeMailboxStore(ctx: ActionCtx): FakeMailboxStore {
   return {
-    load: (address) => ctx.runQuery(internal.fakeProvider.load, { address }),
+    load: (address) => ctx.runQuery(internal.dev.fakeProvider.load, { address }),
     save: async (address, state) => {
-      await ctx.runMutation(internal.fakeProvider.save, { address, state });
+      await ctx.runMutation(internal.dev.fakeProvider.save, { address, state });
     },
   };
 }
@@ -97,29 +100,31 @@ export const createAccount = internalMutation({
 export const receive = internalAction({
   args: { address: v.string(), subject: v.string(), text: v.optional(v.string()), notify: v.optional(v.boolean()) },
   handler: async (ctx, { address, subject, text, notify = true }) => {
+    const store = fakeMailboxStore(ctx);
+    const mailbox = await loadFakeMailbox(store, address);
     const id = `m-dev-${Date.now()}`;
-    await changeFakeMailbox(fakeMailboxStore(ctx), address, (mailbox) =>
-      mailbox.deliver(
-        {
-          providerMessageId: id,
-          providerThreadId: `t-${id}`,
-          internetMessageId: `<${id}@fake.example>`,
-          from: { address: "someone@example.com", name: "Someone" },
-          to: [{ address }],
-          cc: [],
-          subject,
-          sentAt: new Date(),
-          location: "inbox",
-          providerTagNames: [],
-          isRead: false,
-          isStarred: false,
-          hints: {},
-          hasAttachments: false,
-        },
-        { text: text ?? subject },
-      ),
+    mailbox.deliver(
+      {
+        providerMessageId: id,
+        providerThreadId: `t-${id}`,
+        internetMessageId: `<${id}@fake.example>`,
+        from: { address: "someone@example.com", name: "Someone" },
+        to: [{ address }],
+        cc: [],
+        subject,
+        sentAt: new Date(),
+        location: "inbox",
+        providerTagNames: [],
+        isRead: false,
+        isStarred: false,
+        hints: {},
+        hasAttachments: false,
+      },
+      { text: text ?? subject },
     );
-    if (notify) await ctx.runMutation(internal.fakeProvider.sync, { address });
+    await saveFakeMailbox(store, address, mailbox);
+
+    if (notify) await ctx.runMutation(internal.dev.fakeProvider.sync, { address });
   },
 });
 
@@ -127,8 +132,12 @@ export const receive = internalAction({
 export const deletePermanently = internalAction({
   args: { address: v.string(), providerMessageId: v.string(), notify: v.optional(v.boolean()) },
   handler: async (ctx, { address, providerMessageId, notify = true }) => {
-    await changeFakeMailbox(fakeMailboxStore(ctx), address, (mailbox) => mailbox.remove(providerMessageId));
-    if (notify) await ctx.runMutation(internal.fakeProvider.sync, { address });
+    const store = fakeMailboxStore(ctx);
+    const mailbox = await loadFakeMailbox(store, address);
+    mailbox.remove(providerMessageId);
+    await saveFakeMailbox(store, address, mailbox);
+
+    if (notify) await ctx.runMutation(internal.dev.fakeProvider.sync, { address });
   },
 });
 
@@ -137,7 +146,10 @@ export const deletePermanently = internalAction({
 export const forgetHistory = internalAction({
   args: { address: v.string() },
   handler: async (ctx, { address }) => {
-    await changeFakeMailbox(fakeMailboxStore(ctx), address, (mailbox) => mailbox.forgetHistory());
+    const store = fakeMailboxStore(ctx);
+    const mailbox = await loadFakeMailbox(store, address);
+    mailbox.forgetHistory();
+    await saveFakeMailbox(store, address, mailbox);
   },
 });
 
@@ -147,7 +159,7 @@ export const sync = internalMutation({
     // Dev only, so reading every account is fine.
     const accounts = await ctx.db.query("accounts").collect();
     const account = accounts.find((a) => a.provider === "fake" && a.address === address);
-    if (!account) throw new Error(`no fake account for ${address}; run fakeProvider:createAccount first`);
+    if (!account) throw new Error(`no fake account for ${address}; run dev/fakeProvider:createAccount first`);
     await ctx.scheduler.runAfter(0, internal.sync.syncAccount, { accountId: account._id });
   },
 });

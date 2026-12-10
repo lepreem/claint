@@ -12,53 +12,16 @@ import type {
 } from "../types";
 import { CursorExpiredError } from "../types";
 import { FakeMailbox, type FakeMailboxState } from "./mailbox";
-import { sampleMailbox } from "./sample";
+import { type FakeMailboxStore, loadFakeMailbox, memoryMailboxStore, saveFakeMailbox } from "./store";
 
-export { FakeMailbox, type FakeMailboxState };
-
-// Where fake mailboxes live between calls. A real provider keeps mail on its own servers; the fake
-// has none, and the backend can't keep anything in memory between function runs, so whoever uses
-// the fake gives it a place to save each mailbox (in Convex: a dev-only table). Keyed by address.
-export interface FakeMailboxStore {
-  load(address: string): Promise<FakeMailboxState | null>;
-  save(address: string, state: FakeMailboxState): Promise<void>;
-}
-
-// A store that keeps mailboxes in memory, for tests. It keeps them as JSON text, so every load is
-// a fresh copy and anything that wouldn't survive being saved for real breaks the tests.
-export function memoryMailboxStore(): FakeMailboxStore {
-  const saved = new Map<string, string>();
-  return {
-    async load(address) {
-      const json = saved.get(address);
-      return json === undefined ? null : JSON.parse(json);
-    },
-    async save(address, state) {
-      saved.set(address, JSON.stringify(state));
-    },
-  };
-}
-
-// An account's mailbox. The first time an address is used, it starts as the sample mailbox.
-export async function loadFakeMailbox(store: FakeMailboxStore, address: string): Promise<FakeMailbox> {
-  const state = await store.load(address);
-  if (state) return FakeMailbox.fromState(state);
-  const mailbox = sampleMailbox(address);
-  await store.save(address, mailbox.toState());
-  return mailbox;
-}
-
-// Load a mailbox, change it, save it. How tests and dev tools make things happen "at the provider".
-export async function changeFakeMailbox<T>(
-  store: FakeMailboxStore,
-  address: string,
-  change: (mailbox: FakeMailbox) => T,
-): Promise<T> {
-  const mailbox = await loadFakeMailbox(store, address);
-  const result = change(mailbox);
-  await store.save(address, mailbox.toState());
-  return result;
-}
+export {
+  FakeMailbox,
+  type FakeMailboxState,
+  type FakeMailboxStore,
+  loadFakeMailbox,
+  memoryMailboxStore,
+  saveFakeMailbox,
+};
 
 // This adapter's cursor. During the first sync it pages through messages by id ("backfill");
 // after that it follows the change log by sequence number.
@@ -103,16 +66,19 @@ export function createFakeAdapter(
     },
 
     async apply(providerMessageId, action: Action) {
-      await changeFakeMailbox(env.fakeMailboxes, ctx.address, (mailbox) => {
-        switch (action.type) {
-          case "move":
-            return mailbox.update(providerMessageId, { location: action.location });
-          case "setRead":
-            return mailbox.update(providerMessageId, { isRead: action.value });
-          case "setStarred":
-            return mailbox.update(providerMessageId, { isStarred: action.value });
-        }
-      });
+      const mailbox = await box();
+      switch (action.type) {
+        case "move":
+          mailbox.update(providerMessageId, { location: action.location });
+          break;
+        case "setRead":
+          mailbox.update(providerMessageId, { isRead: action.value });
+          break;
+        case "setStarred":
+          mailbox.update(providerMessageId, { isStarred: action.value });
+          break;
+      }
+      await saveFakeMailbox(env.fakeMailboxes, ctx.address, mailbox);
     },
   };
 }

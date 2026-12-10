@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { type FakeMailboxStore, changeFakeMailbox } from "@claint/providers";
+import { type FakeMailbox, type FakeMailboxStore, loadFakeMailbox, saveFakeMailbox } from "@claint/providers";
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 import { internal } from "./_generated/api";
@@ -16,14 +16,16 @@ async function setup() {
     const userId = await ctx.db.insert("users", { email: ADDRESS, sealedDataKey: new ArrayBuffer(0) });
     return ctx.db.insert("accounts", { userId, provider: "fake", address: ADDRESS, status: "active", syncVersion: 0 });
   });
-  // Changes the fake mailbox from outside, the way the real provider's server would.
+  // Tests change the fake mailbox from outside, the way the real provider's server would: load it,
+  // change it, save it.
   const store: FakeMailboxStore = {
-    load: (address) => t.query(internal.fakeProvider.load, { address }),
+    load: (address) => t.query(internal.dev.fakeProvider.load, { address }),
     save: async (address, state) => {
-      await t.mutation(internal.fakeProvider.save, { address, state });
+      await t.mutation(internal.dev.fakeProvider.save, { address, state });
     },
   };
-  const provider = (change: Parameters<typeof changeFakeMailbox>[2]) => changeFakeMailbox(store, ADDRESS, change);
+  const loadMailbox = () => loadFakeMailbox(store, ADDRESS);
+  const saveMailbox = (mailbox: FakeMailbox) => saveFakeMailbox(store, ADDRESS, mailbox);
   // How many messages the fake provider has right now.
   const providerCount = async () => (await store.load(ADDRESS))!.messages.length;
 
@@ -53,7 +55,7 @@ async function setup() {
       cards: await ctx.db.query("indexCards").withIndex("by_message", (q) => q.eq("messageId", messageId)).collect(),
     }));
 
-  return { t, accountId, provider, providerCount, sync, account, messages, message, annotate, annotations };
+  return { t, accountId, loadMailbox, saveMailbox, providerCount, sync, account, messages, message, annotate, annotations };
 }
 
 test("the first sync copies the mailbox into messages, page by page", async () => {
@@ -66,24 +68,24 @@ test("the first sync copies the mailbox into messages, page by page", async () =
 
   const after = (await account())!;
   expect(after.providerCursor).toBeDefined();
-  expect(after.fullSync).toBeUndefined();
+  expect(after.fullSyncInProgress).toBeUndefined();
   // One version for starting the full sync, one per saved page.
   expect(after.syncVersion).toBe(1 + Math.ceil((await providerCount()) / 4));
 });
 
 test("later syncs bring in new mail, changes and permanent deletes", async () => {
-  const { sync, provider, providerCount, messages, message, annotate, annotations } = await setup();
+  const { sync, loadMailbox, saveMailbox, providerCount, messages, message, annotate, annotations } = await setup();
   await sync();
   const doomed = (await message("m-003"))!;
   await annotate(doomed._id);
   expect((await message("m-012"))!.unsubscribe).toBeDefined();
 
-  await provider((mailbox) => {
-    mailbox.deliver({ ...mailbox.mustGet("m-001").message, providerMessageId: "m-new" });
-    mailbox.update("m-001", { location: "archive", isRead: true });
-    mailbox.update("m-012", { unsubscribe: undefined });
-    mailbox.remove("m-003");
-  });
+  const mailbox = await loadMailbox();
+  mailbox.deliver({ ...mailbox.mustGet("m-001").message, providerMessageId: "m-new" });
+  mailbox.update("m-001", { location: "archive", isRead: true });
+  mailbox.update("m-012", { unsubscribe: undefined });
+  mailbox.remove("m-003");
+  await saveMailbox(mailbox);
   await sync();
 
   expect(await messages()).toHaveLength(await providerCount());
@@ -95,7 +97,7 @@ test("later syncs bring in new mail, changes and permanent deletes", async () =>
 });
 
 test("an expired cursor leads to a full sync that removes what the provider deleted meanwhile", async () => {
-  const { t, sync, provider, providerCount, account, messages, message, annotate, annotations } = await setup();
+  const { t, sync, loadMailbox, saveMailbox, providerCount, account, messages, message, annotate, annotations } = await setup();
   await sync();
   const kept = (await message("m-001"))!;
   await annotate(kept._id);
@@ -106,10 +108,10 @@ test("an expired cursor leads to a full sync that removes what the provider dele
   );
 
   // While we weren't looking: a message is deleted for good, and the provider forgets its history.
-  await provider((mailbox) => {
-    mailbox.remove("m-002");
-    mailbox.forgetHistory();
-  });
+  const mailbox = await loadMailbox();
+  mailbox.remove("m-002");
+  mailbox.forgetHistory();
+  await saveMailbox(mailbox);
   await sync();
 
   expect(await message("m-002")).toBeNull();
@@ -120,7 +122,7 @@ test("an expired cursor leads to a full sync that removes what the provider dele
   expect((await annotations(kept._id)).tags).toHaveLength(1);
   // Out of the window, so not ours to judge.
   expect(await t.run((ctx) => ctx.db.get("messages", old))).not.toBeNull();
-  expect((await account())!.fullSync).toBeUndefined();
+  expect((await account())!.fullSyncInProgress).toBeUndefined();
 });
 
 test("a sync that fell behind another one saves nothing", async () => {

@@ -127,9 +127,9 @@ get out of step: if anything fails, neither is saved and the same page is read a
   the window without the stamp are deleted ("mark and sweep"). Messages that still exist keep their
   row, so our tags, index cards and matters stay attached.
 - Convex has no foreign keys: deleting a message also deletes its tags and index card
-  (`apps/backend/convex/messages.ts`).
+  (`apps/backend/convex/lib/messages.ts`).
 - Subject, snippet and provider tag names aren't stored. Triage will read them in memory.
-- For now syncs are started by dev commands (`apps/backend/convex/fakeProvider.ts`). Push notifications and a
+- For now syncs are started by dev commands (`apps/backend/convex/dev/fakeProvider.ts`). Push notifications and a
   timer come with the Gmail adapter.
 
 ## Data: what lives where
@@ -225,6 +225,10 @@ packages/core       domain types and the real logic (queue ordering, conflict re
 packages/providers  the MailProvider contract and one folder per adapter
 apps/backend        Convex: the tables and the functions. A thin layer: load data, ask core, save.
                     Every database call names its table: ctx.db.get("accounts", id).
+  convex/*.ts         routes: every exported query, mutation or action is one, called by
+                      file:export (sync:savePage)
+  convex/dev/         dev-only routes (the fake provider's storage and commands)
+  convex/lib/         plain helpers, never routes (lint-enforced)
 apps/web            the client (later)
 ```
 
