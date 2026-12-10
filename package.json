@@ -1,11 +1,16 @@
 {
   "name": "claint",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
+    "db:migrate": "bun --filter @claint/server db:migrate",
     "dev": "bun --filter @claint/server dev",
+    "test": "bun --filter '*' test",
     "typecheck": "bun --filter '*' typecheck"
   }
 }

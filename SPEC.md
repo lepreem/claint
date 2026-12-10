@@ -115,7 +115,10 @@ in memory, and discarded.
 **Client** (web first) keeps a local SQLite database (WebAssembly, saved in the browser's private
 file storage, running in a web worker):
 - a copy of the user's server state, synced by version number: every row has a version, the server
-  pings over WebSocket when something changes, and the client asks for "everything since N"
+  pings over WebSocket when something changes, and the client asks for "everything since N".
+  Versions come from a per-user counter (not a global sequence) so they always become visible in
+  order; see `apps/server/drizzle/0001_sync_versions.sql`. Deletes are soft (`deleted_at`) so the
+  client learns about them.
 - cached email bodies. Opening an email shows the cached body straight away and refetches in the
   background, updating the UI if anything changed. The queue predicts what you'll open next, so
   bodies for the top items are prefetched.
@@ -162,6 +165,11 @@ Three sources in parallel; results stream in as they arrive:
 
 Results are deduplicated by message, then the top ~20 are ranked by Jev ("is this the one?").
 
+Index cards are encrypted, so Postgres can't search their text directly. Instead each normalized
+word is stored as a keyed hash (a "blind index"), which allows exact-word matches without the
+database seeing the word. Fuzzy and prefix matching come from embeddings and the client's local
+search. Embeddings are stored unencrypted (they must be, to be searchable).
+
 ## Stack
 
 - TypeScript end to end, Bun as runtime and package manager, monorepo with workspaces
@@ -174,8 +182,8 @@ Results are deduplicated by message, then the top ~20 are ranked by Jev ("is thi
 
 ## Build order
 
-0. Spec + project setup ← you are here
-1. Database schema
+0. Spec + project setup
+1. Database schema ← you are here
 2. Adapter contract + fake adapter
 3. Sync engine (against the fake adapter)
 4. Gmail adapter
@@ -184,6 +192,13 @@ Results are deduplicated by message, then the top ~20 are ranked by Jev ("is thi
 7. Web client with local SQLite
 8. Search
 9. Outlook adapter (proves the contract is provider-neutral)
+
+## Later
+
+- **Orchestrator tools:** web search (OpenRouter has it built in) and eventually a sandbox/VM.
+  Email content is written by strangers and can contain prompt injection, so: the sandbox gets no
+  credentials, and anything that sends data out (sending email, calling a URL) needs the user's
+  approval.
 
 ## Known costs and risks
 
