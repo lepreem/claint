@@ -8,8 +8,8 @@
  * @module
  */
 
+import type * as db from "../db.js";
 import type * as fakeProvider from "../fakeProvider.js";
-import type * as messages from "../messages.js";
 import type * as sync from "../sync.js";
 
 import type {
@@ -19,8 +19,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  db: typeof db;
   fakeProvider: typeof fakeProvider;
-  messages: typeof messages;
   sync: typeof sync;
 }>;
 

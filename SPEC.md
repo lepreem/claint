@@ -115,7 +115,7 @@ The fake itself never imports Convex.
 
 ## Sync
 
-`apps/backend/convex/sync.ts`. Per account, an action loops: read the cursor → `listChanges` →
+`apps/backend/src/sync.ts`. Per account, an action loops: read the cursor → `listChanges` →
 save the page. Each page's changes and the next cursor are saved in **one mutation**, so they can't
 get out of step: if anything fails, neither is saved and the same page is read again.
 
@@ -127,9 +127,9 @@ get out of step: if anything fails, neither is saved and the same page is read a
   the window without the stamp are deleted ("mark and sweep"). Messages that still exist keep their
   row, so our tags, index cards and matters stay attached.
 - Convex has no foreign keys: deleting a message also deletes its tags and index card
-  (`convex/messages.ts`).
+  (`apps/backend/convex/db.ts`).
 - Subject, snippet and provider tag names aren't stored. Triage will read them in memory.
-- For now syncs are started by dev commands (`convex/fakeProvider.ts`). Push notifications and a
+- For now syncs are started by dev commands (`apps/backend/convex/fakeProvider.ts`). Push notifications and a
   timer come with the Gmail adapter.
 
 ## Data: what lives where
@@ -223,7 +223,10 @@ search. Embeddings are stored unencrypted (they must be, to be searchable).
 ```
 packages/core       domain types and the real logic (queue ordering, conflict resolution, ...)
 packages/providers  the MailProvider contract and one folder per adapter
-apps/backend        Convex: schema and functions. A thin layer: load data, call core, save.
+apps/backend/src    the backend's logic (sync, later triage and matters), using Convex only as a
+                    database, through interfaces it defines
+apps/backend/convex Convex: the tables (schema.ts), those interfaces implemented with Convex
+                    (db.ts), and thin entry points that wrap the logic in Convex functions
 apps/web            the client (later)
 ```
 
@@ -232,13 +235,15 @@ import only core, only the backend touches the database, and the web app talks t
 through Convex's generated API. Keeping the real logic out of Convex means leaving Convex later
 would mean rewriting the thin layer, not the logic.
 
-Enforced three ways:
+Enforced four ways:
 - **Packages** expose only their `index.ts` (`exports` in each `package.json`), so deep imports like
   `@claint/providers/src/fake/sample` don't compile.
 - **Boundary folders** inside a package (each adapter in `packages/providers/src/*`) may only be
   imported through their `index.ts`. Lint rule: `eslint-rules/module-boundaries.js`. Adding a
   boundary is one line in `eslint.config.js`.
 - **Direction** between packages: `no-restricted-imports` in `eslint.config.js`.
+- **Convex as a database:** `apps/backend/src` may import only types from `apps/backend/convex`, and
+  nothing from the `convex` package (`eslint.config.js`).
 
 Ordinary folders (inside `apps/backend/convex`, inside the web app) don't get the rule.
 
